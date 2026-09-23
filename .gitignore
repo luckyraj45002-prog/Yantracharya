@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 .venv/
 *.db
+anya-android/build/
+anya-android/.gradle/
+.idea/
+local.properties
+.freebuff/
