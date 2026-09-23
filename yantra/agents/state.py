@@ -1,0 +1,10 @@
+from enum import Enum
+
+class AgentState(Enum):
+    IDLE = "IDLE"
+    PLANNING = "PLANNING"
+    WAITING_FOR_CONFIRMATION = "WAITING_FOR_CONFIRMATION"
+    EXECUTING = "EXECUTING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    STOPPED = "STOPPED"

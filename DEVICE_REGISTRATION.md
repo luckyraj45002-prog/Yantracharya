@@ -1,0 +1,3 @@
+# Device Registration
+
+Outlines how devices are discovered and paired...

@@ -1,0 +1,3 @@
+# Real Device Capabilities
+
+Capabilities are dynamically reported by devices upon pairing...

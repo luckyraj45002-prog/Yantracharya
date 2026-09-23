@@ -1,0 +1,3 @@
+# Real Android Provider
+
+Contracts for physical Android integrations (Mocked in Phase 9)...

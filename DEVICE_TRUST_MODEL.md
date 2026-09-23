@@ -1,0 +1,3 @@
+# Device Trust Model
+
+Devices have states: DISCOVERED, PENDING_APPROVAL, APPROVED, REVOKED...
