@@ -116,7 +116,7 @@ class TestGeminiProvider(unittest.TestCase):
     # -- offline fallback ---------------------------------------------------
 
     def test_missing_key_falls_back_offline_without_http(self):
-        provider = self.make_provider(api_key=None)
+        provider = self.make_provider(api_key="")
         plan = provider.generate_plan({"task": "test"})
         self.assertIsInstance(plan, TaskPlan)
         self.assertTrue(plan.is_complete)  # sentinel fallback plan

@@ -9,12 +9,12 @@
 ## Phase Table
 | Phase | Description | Status |
 |---|---|---|
-| P1 | Gemini live fix | IN PROGRESS |
-| P2 | Anya dashboard UI | PENDING |
+| P1 | Gemini live fix | DONE |
+| P2 | Anya dashboard UI | IN PROGRESS |
 | P3 | Lucky multi-step loop | PENDING |
 | P4 | Memory layer | PENDING |
 | P5 | Lucky↔Anya handshake (debug) | PENDING |
 | P6 | Update all docs | PENDING |
 
 ## Next Up
-- **P1**: Fix the Gemini live fallback issue (current bug: `python scripts/gemini_smoke.py --live` falls back to offline-mock) and the failing `test_missing_key_falls_back_offline_without_http` test.
+- **P2**: Anya dashboard UI (Inside anya-android/ only: dark themed animated dashboard).

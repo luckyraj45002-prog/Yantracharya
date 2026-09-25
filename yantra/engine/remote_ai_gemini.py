@@ -22,6 +22,7 @@ Networking uses the Python standard library only (urllib); no new dependencies.
 
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -167,18 +168,24 @@ class GeminiProvider(RemoteAIProvider):
             )
         try:
             return self._request_plan(context)
-        except _RetryLimitExceeded:
+        except _RetryLimitExceeded as e:
+            if os.environ.get("GEMINI_DEBUG") == "1":
+                print(f"DEBUG: _RetryLimitExceeded", file=sys.stderr)
             return self._fallback(
                 "Gemini rate limit persisted after bounded retries; "
                 "using offline mock provider."
             )
-        except ValueError:
+        except ValueError as e:
+            if os.environ.get("GEMINI_DEBUG") == "1":
+                print(f"DEBUG: ValueError: {str(e)[:200]}", file=sys.stderr)
             # Schema/malformed-response failures: reject safely via fallback.
             return self._fallback(
                 "Gemini response was malformed or schema-invalid; "
                 "using offline mock provider."
             )
-        except Exception:
+        except Exception as e:
+            if os.environ.get("GEMINI_DEBUG") == "1":
+                print(f"DEBUG: Exception {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
             # Network errors, HTTP errors, and anything unexpected.
             return self._fallback(
                 "Gemini request failed; using offline mock provider."
@@ -214,14 +221,11 @@ class GeminiProvider(RemoteAIProvider):
         payload = {
             "contents": [
                 {
-                    "role": "user",
                     "parts": [
-                        {"text": system_prompt},
-                        {"text": "Task context:\n" + json.dumps(context)},
+                        {"text": system_prompt + "\n\nTask context:\n" + json.dumps(context)},
                     ],
                 }
-            ],
-            "generationConfig": {"responseMimeType": "application/json"},
+            ]
         }
 
         body = json.dumps(payload).encode("utf-8")
@@ -249,6 +253,11 @@ class GeminiProvider(RemoteAIProvider):
                     self._sleep_fn(2 ** attempt)
                     attempt += 1
                     continue
+                if os.environ.get("GEMINI_DEBUG") == "1":
+                    body = e.read(400).decode("utf-8", "replace")
+                    if self.api_key:
+                        body = body.replace(self.api_key, "[REDACTED]")
+                    print(f"DEBUG: {type(e).__name__} {e.code}: {body[:200]}", file=sys.stderr)
                 # Close/exit without echoing response bodies or headers.
                 try:
                     e.close()
@@ -271,6 +280,12 @@ class GeminiProvider(RemoteAIProvider):
         # remote_ai.py's equivalent validator is a private method of
         # OpenAICompatibleProvider; the no-existing-file-edits boundary forces
         # this duplicate instead of a shared module.
+
+        content = content.strip()
+        if content.startswith("```"):
+            content = content.strip("`").strip()
+            if content.lower().startswith("json"):
+                content = content[4:].strip()
 
         try:
             data = json.loads(content)
