@@ -13,8 +13,8 @@
 | P2 | Anya dashboard UI | DONE |
 | P3 | Lucky multi-step loop | DONE |
 | P4 | Memory layer | DONE |
-| P5 | Lucky↔Anya handshake (debug) | IN PROGRESS |
-| P6 | Update all docs | PENDING |
+| P5 | Lucky↔Anya handshake (debug) | DONE |
+| P6 | Update all docs | DONE |
 
 ## Next Up
-- **P5**: Lucky↔Anya handshake (authenticated local HELLO over localhost).
+- **All phases complete!** The autonomous build-loop foundation is solid.
