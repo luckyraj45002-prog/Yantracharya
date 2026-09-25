@@ -50,6 +50,11 @@ class MultiStepLuckyController:
                     raise NotImplementedError("Anya dispatch not fully connected")
                 anya_dispatcher = dummy_anya_dispatcher
 
+            from yantra.engine.memory import MemoryLayer
+            # Recall past episodes and inject into context
+            task_info = TaskEngine.get_task(task_id)
+            context["memory_episodes"] = MemoryLayer.recall_episodes(task_info.get("title", ""), limit=3)
+            
             while step_count < max_steps:
                 if self._check_cancelled():
                     self._handle_stop(context)
@@ -67,6 +72,12 @@ class MultiStepLuckyController:
                 if plan.is_complete:
                     self.state = AgentState.COMPLETED
                     TaskEngine.update_task_status(task_id, TaskStatus.COMPLETED)
+                    # Record the successful episode
+                    MemoryLayer.record_episode(
+                        task_info.get("title", ""), 
+                        {"actions": [act.__dict__ for act in getattr(plan, "actions", [])], "summary": plan.completion_summary}, 
+                        "SUCCESS"
+                    )
                     return
                     
                 if not plan.actions:
@@ -100,6 +111,17 @@ class MultiStepLuckyController:
         except Exception as e:
             self.state = AgentState.FAILED
             TaskEngine.update_task_status(task_id, TaskStatus.FAILED)
+            # Record failed episode
+            try:
+                task_info = TaskEngine.get_task(task_id)
+                from yantra.engine.memory import MemoryLayer
+                MemoryLayer.record_episode(
+                    task_info.get("title", ""),
+                    {"error": str(e), "history": context.get("execution_history", [])},
+                    "FAILED"
+                )
+            except Exception:
+                pass
             raise e
 
     def _handle_stop(self, context=None, migration_requested=False):

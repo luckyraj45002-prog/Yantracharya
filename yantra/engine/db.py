@@ -106,5 +106,16 @@ def init_db():
     except sqlite3.OperationalError:
         pass
     
+    # Phase 16: Memory Layer (Episodes)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS episodes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task TEXT NOT NULL,
+            plan TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
     conn.commit()
     conn.close()

@@ -11,10 +11,10 @@
 |---|---|---|
 | P1 | Gemini live fix | DONE |
 | P2 | Anya dashboard UI | DONE |
-| P3 | Lucky multi-step loop | IN PROGRESS |
-| P4 | Memory layer | PENDING |
-| P5 | Lucky↔Anya handshake (debug) | PENDING |
+| P3 | Lucky multi-step loop | DONE |
+| P4 | Memory layer | DONE |
+| P5 | Lucky↔Anya handshake (debug) | IN PROGRESS |
 | P6 | Update all docs | PENDING |
 
 ## Next Up
-- **P3**: Lucky multi-step loop (execute step 1, observe, replan, keeping propose-only invariant).
+- **P5**: Lucky↔Anya handshake (authenticated local HELLO over localhost).
