@@ -25,6 +25,7 @@ public class ChatView extends LinearLayout {
     public interface OnChatBackListener {
         void onBackFromChat();
         void onRequestVoiceInput();
+        void onAgentReply(String replyText);
     }
 
     public static final int AGENT_LUCKY = 1;
@@ -351,6 +352,9 @@ public class ChatView extends LinearLayout {
                     simulatedReply = "Got it! Regarding \"" + text + "\", I've logged the reminder to your local workspace.\n(Simulated response from Anya Mobile Agent)";
                 }
                 addMessage(false, simulatedReply, "Now");
+                if (listener != null) {
+                    listener.onAgentReply(simulatedReply);
+                }
             }
         }, 1200);
     }

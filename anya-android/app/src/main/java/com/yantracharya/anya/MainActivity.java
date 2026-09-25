@@ -205,6 +205,11 @@ public class MainActivity extends Activity {
                     public void onRequestVoiceInput() {
                         triggerVoiceFlow();
                     }
+
+                    @Override
+                    public void onAgentReply(String replyText) {
+                        speakText(replyText);
+                    }
                 });
                 screenContainer.addView(activeChatView);
                 break;
@@ -219,6 +224,11 @@ public class MainActivity extends Activity {
                     @Override
                     public void onRequestVoiceInput() {
                         triggerVoiceFlow();
+                    }
+
+                    @Override
+                    public void onAgentReply(String replyText) {
+                        speakText(replyText);
                     }
                 });
                 screenContainer.addView(activeChatView);
@@ -348,6 +358,16 @@ public class MainActivity extends Activity {
         }
 
         super.onBackPressed();
+    }
+
+    private void speakText(String text) {
+        if (tts != null && text != null && !text.isEmpty()) {
+            try {
+                // Strip markdown formatting for cleaner speech synthesis
+                String clean = text.replaceAll("[#*`_~>\\[\\]()]", " ");
+                tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "demo_speech_" + System.currentTimeMillis());
+            } catch (Exception ignored) {}
+        }
     }
 
     @Override
