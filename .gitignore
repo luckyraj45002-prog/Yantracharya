@@ -7,3 +7,4 @@ anya-android/.gradle/
 .idea/
 local.properties
 .freebuff/
+.env
