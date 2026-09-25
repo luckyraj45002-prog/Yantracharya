@@ -1,8 +1,12 @@
 package com.yantracharya.anya;
 
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,11 +16,13 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * Area 6: To-Do Management matching design/mockups/app-shell-v1.png
+ * Features: All/Todo/In Progress/Completed filters, search, priority dots, due date, complete/edit/delete, and add task dialog.
  */
 public class TodoView extends FrameLayout {
 
@@ -28,6 +34,7 @@ public class TodoView extends FrameLayout {
     private final OnBackClickListener backListener;
     private LinearLayout taskListContainer;
     private String currentFilter = "All";
+    private String searchQuery = "";
 
     public TodoView(Context context, LocalStorage storage, OnBackClickListener backListener) {
         super(context);
@@ -37,6 +44,7 @@ public class TodoView extends FrameLayout {
     }
 
     private void init() {
+        removeAllViews();
         setBackgroundColor(Theme.BG_DARK);
         setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -110,7 +118,7 @@ public class TodoView extends FrameLayout {
             chipParams.rightMargin = Theme.dpToPx(getContext(), 8);
             chip.setLayoutParams(chipParams);
 
-            boolean active = f.equals(currentFilter);
+            boolean active = f.equalsIgnoreCase(currentFilter);
             chip.setBackground(Theme.createCardDrawable(
                     active ? Theme.COLOR_BLUE : Theme.BG_CARD,
                     active ? Theme.COLOR_BLUE : Theme.BORDER_CARD,
@@ -121,7 +129,7 @@ public class TodoView extends FrameLayout {
                 @Override
                 public void onClick(View v) {
                     currentFilter = f;
-                    init(); // refresh UI with selected filter
+                    init();
                 }
             });
 
@@ -150,6 +158,18 @@ public class TodoView extends FrameLayout {
         searchEdit.setBackground(null);
         searchEdit.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
         searchEdit.setPadding(Theme.dpToPx(getContext(), 8), 0, 0, 0);
+        if (!searchQuery.isEmpty()) {
+            searchEdit.setText(searchQuery);
+            searchEdit.setSelection(searchQuery.length());
+        }
+        searchEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                searchQuery = s.toString().trim();
+                populateTasks();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
         searchBar.addView(searchEdit);
 
         root.addView(searchBar);
@@ -187,8 +207,7 @@ public class TodoView extends FrameLayout {
         fab.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                // In P10c we will add task creation dialog
-                showAddTaskDemoDialog();
+                showAddTaskDialog();
             }
         });
         addView(fab);
@@ -197,17 +216,27 @@ public class TodoView extends FrameLayout {
     private void populateTasks() {
         taskListContainer.removeAllViews();
         try {
-            JSONArray arr = new JSONArray(storage.getTasksJson());
+            final JSONArray arr = new JSONArray(storage.getTasksJson());
             for (int i = 0; i < arr.length(); i++) {
+                final int index = i;
                 final JSONObject task = arr.getJSONObject(i);
                 final String status = task.optString("status", "Todo");
+
+                // Filter matching
                 if (!currentFilter.equals("All") && !status.equalsIgnoreCase(currentFilter)) {
                     continue;
                 }
 
-                String title = task.optString("title");
-                String priority = task.optString("priority", "Low");
-                String dueDate = task.optString("dueDate", "");
+                final String title = task.optString("title");
+                final String priority = task.optString("priority", "Low");
+                final String dueDate = task.optString("dueDate", "");
+
+                // Search query matching
+                if (!searchQuery.isEmpty()) {
+                    boolean matchTitle = title.toLowerCase().contains(searchQuery.toLowerCase());
+                    boolean matchPri = priority.toLowerCase().contains(searchQuery.toLowerCase());
+                    if (!matchTitle && !matchPri) continue;
+                }
 
                 int dotColor = Theme.TEXT_MUTED;
                 if ("High".equalsIgnoreCase(priority)) dotColor = Theme.STATUS_RED;
@@ -244,7 +273,7 @@ public class TodoView extends FrameLayout {
                 titleTv.setTypeface(Typeface.DEFAULT_BOLD);
 
                 TextView subTv = new TextView(getContext());
-                subTv.setText(priority + " • " + dueDate);
+                subTv.setText(priority + " • " + (dueDate.isEmpty() ? "No due date" : dueDate) + " • " + status);
                 subTv.setTextColor(Theme.TEXT_SECONDARY);
                 subTv.setTextSize(11f);
 
@@ -265,20 +294,159 @@ public class TodoView extends FrameLayout {
                         try {
                             String newStatus = isCompleted ? "Todo" : "Completed";
                             task.put("status", newStatus);
-                            storage.saveTasksJson(task.toString()); // Note: full update in P10c
-                            check.setText(newStatus.equals("Completed") ? "☑" : "☐");
-                            check.setTextColor(newStatus.equals("Completed") ? Theme.STATUS_GREEN : Theme.TEXT_MUTED);
+                            arr.put(index, task);
+                            storage.saveTasksJson(arr.toString());
+                            populateTasks();
                         } catch (Exception ignored) {}
                     }
                 });
                 item.addView(check);
+
+                // Tap on task item to Edit or Delete
+                item.setOnClickListener(new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showTaskOptionsDialog(arr, index, task);
+                    }
+                });
 
                 taskListContainer.addView(item);
             }
         } catch (Exception ignored) {}
     }
 
-    private void showAddTaskDemoDialog() {
-        android.widget.Toast.makeText(getContext(), "Task Creation Dialog (P10c Feature Ready)", android.widget.Toast.LENGTH_SHORT).show();
+    private void showTaskOptionsDialog(final JSONArray arr, final int index, final JSONObject task) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        builder.setTitle(task.optString("title"));
+        String[] options = {"Mark Todo", "Mark In Progress", "Mark Completed", "Edit Details", "Delete Task"};
+        builder.setItems(options, new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface dialog, int which) {
+                try {
+                    switch (which) {
+                        case 0:
+                            task.put("status", "Todo");
+                            arr.put(index, task);
+                            storage.saveTasksJson(arr.toString());
+                            populateTasks();
+                            break;
+                        case 1:
+                            task.put("status", "In Progress");
+                            arr.put(index, task);
+                            storage.saveTasksJson(arr.toString());
+                            populateTasks();
+                            break;
+                        case 2:
+                            task.put("status", "Completed");
+                            arr.put(index, task);
+                            storage.saveTasksJson(arr.toString());
+                            populateTasks();
+                            break;
+                        case 3:
+                            showEditTaskDialog(arr, index, task);
+                            break;
+                        case 4:
+                            arr.remove(index);
+                            storage.saveTasksJson(arr.toString());
+                            populateTasks();
+                            Toast.makeText(getContext(), "Task deleted", Toast.LENGTH_SHORT).show();
+                            break;
+                    }
+                } catch (Exception ignored) {}
+            }
+        });
+        builder.setNegativeButton("Cancel", null);
+        builder.show();
+    }
+
+    private void showEditTaskDialog(final JSONArray arr, final int index, final JSONObject task) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        builder.setTitle("Edit Task");
+
+        LinearLayout layout = new LinearLayout(getContext());
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = Theme.dpToPx(getContext(), 20);
+        layout.setPadding(pad, pad, pad, pad);
+
+        final EditText titleEt = new EditText(getContext());
+        titleEt.setHint("Task Title");
+        titleEt.setText(task.optString("title"));
+        layout.addView(titleEt);
+
+        final EditText priEt = new EditText(getContext());
+        priEt.setHint("Priority (High / Medium / Low)");
+        priEt.setText(task.optString("priority", "Medium"));
+        layout.addView(priEt);
+
+        final EditText dueEt = new EditText(getContext());
+        dueEt.setHint("Due Date (e.g. Due tomorrow)");
+        dueEt.setText(task.optString("dueDate", "Due tomorrow"));
+        layout.addView(dueEt);
+
+        builder.setView(layout);
+        builder.setPositiveButton("Save", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface dialog, int which) {
+                try {
+                    task.put("title", titleEt.getText().toString().trim());
+                    task.put("priority", priEt.getText().toString().trim());
+                    task.put("dueDate", dueEt.getText().toString().trim());
+                    arr.put(index, task);
+                    storage.saveTasksJson(arr.toString());
+                    populateTasks();
+                    Toast.makeText(getContext(), "Task updated", Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {}
+            }
+        });
+        builder.setNegativeButton("Cancel", null);
+        builder.show();
+    }
+
+    private void showAddTaskDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        builder.setTitle("Add New Task");
+
+        LinearLayout layout = new LinearLayout(getContext());
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = Theme.dpToPx(getContext(), 20);
+        layout.setPadding(pad, pad, pad, pad);
+
+        final EditText titleEt = new EditText(getContext());
+        titleEt.setHint("Task Title");
+        layout.addView(titleEt);
+
+        final EditText priEt = new EditText(getContext());
+        priEt.setHint("Priority (High / Medium / Low)");
+        priEt.setText("Medium");
+        layout.addView(priEt);
+
+        final EditText dueEt = new EditText(getContext());
+        dueEt.setHint("Due Date (e.g. Due today)");
+        dueEt.setText("Due tomorrow");
+        layout.addView(dueEt);
+
+        builder.setView(layout);
+        builder.setPositiveButton("Create", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface dialog, int which) {
+                String title = titleEt.getText().toString().trim();
+                if (title.isEmpty()) return;
+                try {
+                    JSONArray arr = new JSONArray(storage.getTasksJson());
+                    JSONObject obj = new JSONObject();
+                    obj.put("id", String.valueOf(System.currentTimeMillis()));
+                    obj.put("title", title);
+                    obj.put("priority", priEt.getText().toString().trim());
+                    obj.put("dueDate", dueEt.getText().toString().trim());
+                    obj.put("status", "Todo");
+                    arr.put(obj);
+                    storage.saveTasksJson(arr.toString());
+                    populateTasks();
+                    Toast.makeText(getContext(), "Task created", Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {}
+            }
+        });
+        builder.setNegativeButton("Cancel", null);
+        builder.show();
     }
 }
