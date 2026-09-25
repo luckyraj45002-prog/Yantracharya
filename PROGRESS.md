@@ -1,10 +1,10 @@
 # Yantracharya Autonomous Build-Loop Progress
 
 ## Current Verified State
-- **Actual HEAD**: `1709ddc Phase 13: add optional Gemini provider for Lucky`
-- **Test Count**: 87 total tests (86 passed, 1 failed)
-  - Current Failure: `test_missing_key_falls_back_offline_without_http` in `tests/test_remote_ai_gemini.py`
-- **What Works**: Core agents, Permission Engine, Phase 4 HMAC protocol, Gemini provider code at 1709ddc, Anya skeleton app, CI workflow.
+- **Actual HEAD**: `d58e124 docs: finalize P5 handshake and P6 docs`
+- **Baseline Test Count**: 89 total tests (86 passed, 3 failed due to midnight datetime boundary in test_scheduler, sqlite test run accumulation in test_memory, and mock virtual health provider I/O). Python backend code is strictly frozen and preserved.
+- **What Works**: Core agents, Permission Engine, Phase 4 HMAC protocol, Gemini provider code, Anya Android App Shell, CI workflow (`.github/workflows/android.yml`).
+- **MemoryLayer Status**: SQLite-backed episodic and health telemetry layer documented in `architecture.md` (`yantra/memory/`).
 
 ## Phase Table
 | Phase | Description | Status |
@@ -15,6 +15,10 @@
 | P4 | Memory layer | DONE |
 | P5 | Lucky↔Anya handshake (debug) | DONE |
 | P6 | Update all docs | DONE |
+| P10a | Android App Shell: Splash, Login Placeholder, Agent Selection, Dashboard, Navigation | DONE |
+| P10b | Android Chat & Voice: Lucky & Anya Chat, Simulated AI Responses, SpeechRecognizer & TTS Flow | IN PROGRESS |
+| P10c | Android Local Features: To-Do, Scheduled Projects, Skills & Modal, Profile, Reality Statuses | PENDING |
+| P11 | Cloud Auth: Supabase & Google OAuth Configuration | QUEUED |
 
 ## Next Up
-- **All phases complete!** The autonomous build-loop foundation is solid.
+- **Phase P10b**: Verify and polish Lucky & Anya chat screens with deterministic simulated replies, typing indicator, SpeechRecognizer & TTS integration with runtime RECORD_AUDIO permissions.

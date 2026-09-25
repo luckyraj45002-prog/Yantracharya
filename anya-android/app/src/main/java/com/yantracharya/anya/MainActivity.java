@@ -1,207 +1,361 @@
 package com.yantracharya.anya;
 
-import android.animation.AnimatorSet;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
+import android.Manifest;
 import android.app.Activity;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
+import android.speech.tts.TextToSpeech;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.Locale;
 
 /**
- * Animated dark-themed dashboard for Anya.
+ * Main Activity host coordinating all 13 screens and states from design/mockups/app-shell-v1.png
  */
 public class MainActivity extends Activity {
-    
-    private int currentState = 0; // 0: Disconnected, 1: Connecting, 2: Connected
-    private View statusDot;
-    private TextView statusText;
-    private ValueAnimator pulseAnimator;
+
+    public static final int SCREEN_SPLASH = 0;
+    public static final int SCREEN_LOGIN = 1;
+    public static final int SCREEN_DASHBOARD = 2;
+    public static final int SCREEN_LUCKY_CHAT = 3;
+    public static final int SCREEN_ANYA_CHAT = 4;
+    public static final int SCREEN_TODO = 5;
+    public static final int SCREEN_PROJECTS = 6;
+    public static final int SCREEN_SKILLS = 7;
+    public static final int SCREEN_PROFILE = 8;
+
+    private static final int REQ_AUDIO_PERMISSION = 101;
+
+    private FrameLayout rootContainer;
+    private FrameLayout screenContainer;
+    private FrameLayout overlayContainer;
+    private BottomNavBar bottomNavBar;
+
+    private LocalStorage storage;
+    private TextToSpeech tts;
+    private int currentScreen = SCREEN_SPLASH;
+
+    private ChatView activeChatView;
+    private SkillsView skillsView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        
-        // Root Layout
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#121212"));
-        root.setPadding(60, 100, 60, 60);
-        root.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 
-                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Header
-        TextView header = new TextView(this);
-        header.setText("Anya Dashboard");
-        header.setTextColor(Color.WHITE);
-        header.setTextSize(32f);
-        header.setTypeface(Typeface.DEFAULT_BOLD);
-        
-        // Status Card
-        LinearLayout statusCard = new LinearLayout(this);
-        statusCard.setOrientation(LinearLayout.HORIZONTAL);
-        statusCard.setGravity(Gravity.CENTER_VERTICAL);
-        statusCard.setPadding(50, 60, 50, 60);
-        
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.parseColor("#1E1E1E"));
-        cardBg.setCornerRadius(30f);
-        cardBg.setStroke(2, Color.parseColor("#333333"));
-        statusCard.setBackground(cardBg);
-        
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardParams.topMargin = 80;
-        statusCard.setLayoutParams(cardParams);
-        statusCard.setElevation(10f);
+        storage = new LocalStorage(this);
 
-        // Status Dot
-        statusDot = new View(this);
-        int dotSize = 40;
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dotSize, dotSize);
-        dotParams.rightMargin = 40;
-        statusDot.setLayoutParams(dotParams);
-        
-        // Status Text
-        statusText = new TextView(this);
-        statusText.setTextColor(Color.WHITE);
-        statusText.setTextSize(20f);
-        statusText.setTypeface(Typeface.DEFAULT_BOLD);
-        
-        statusCard.addView(statusDot);
-        statusCard.addView(statusText);
-        
-        // Action Card
-        LinearLayout actionCard = new LinearLayout(this);
-        actionCard.setOrientation(LinearLayout.VERTICAL);
-        actionCard.setPadding(50, 50, 50, 50);
-        actionCard.setBackground(cardBg);
-        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionParams.topMargin = 40;
-        actionCard.setLayoutParams(actionParams);
-        actionCard.setElevation(10f);
-        
-        TextView actionTitle = new TextView(this);
-        actionTitle.setText("System Operations");
-        actionTitle.setTextColor(Color.parseColor("#AAAAAA"));
-        actionTitle.setTextSize(16f);
-        
-        TextView actionDesc = new TextView(this);
-        actionDesc.setText("Awaiting commands from Lucky...");
-        actionDesc.setTextColor(Color.parseColor("#FFFFFF"));
-        actionDesc.setTextSize(18f);
-        actionDesc.setPadding(0, 20, 0, 0);
-        
-        actionCard.addView(actionTitle);
-        actionCard.addView(actionDesc);
-        
-        root.addView(header);
-        root.addView(statusCard);
-        root.addView(actionCard);
-        
-        setContentView(root);
-        
-        updateState(0);
-        
-        // Tap card to cycle states for demo
-        statusCard.setOnClickListener(new View.OnClickListener() {
+        // Initialize TextToSpeech engine safely
+        try {
+            tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+                @Override
+                public void onInit(int status) {
+                    if (status == TextToSpeech.SUCCESS && tts != null) {
+                        tts.setLanguage(Locale.US);
+                    }
+                }
+            });
+        } catch (Exception ignored) {}
+
+        // Root container with dark theme background
+        rootContainer = new FrameLayout(this);
+        rootContainer.setBackgroundColor(Theme.BG_DARK);
+        rootContainer.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout mainLayout = new LinearLayout(this);
+        mainLayout.setOrientation(LinearLayout.VERTICAL);
+        mainLayout.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Screen content viewport
+        screenContainer = new FrameLayout(this);
+        LinearLayout.LayoutParams screenParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
+        screenContainer.setLayoutParams(screenParams);
+        mainLayout.addView(screenContainer);
+
+        // Bottom Navigation Bar (5 tabs)
+        bottomNavBar = new BottomNavBar(this);
+        bottomNavBar.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        bottomNavBar.setOnTabSelectedListener(new BottomNavBar.OnTabSelectedListener() {
             @Override
-            public void onClick(View v) {
-                currentState = (currentState + 1) % 3;
-                updateState(currentState);
+            public void onTabSelected(int tabIndex) {
+                switch (tabIndex) {
+                    case BottomNavBar.TAB_HOME:
+                        showScreen(SCREEN_DASHBOARD);
+                        break;
+                    case BottomNavBar.TAB_TODO:
+                        showScreen(SCREEN_TODO);
+                        break;
+                    case BottomNavBar.TAB_PROJECTS:
+                        showScreen(SCREEN_PROJECTS);
+                        break;
+                    case BottomNavBar.TAB_SKILLS:
+                        showScreen(SCREEN_SKILLS);
+                        break;
+                    case BottomNavBar.TAB_PROFILE:
+                        showScreen(SCREEN_PROFILE);
+                        break;
+                }
             }
         });
-        
-        // Entrance Animations
-        header.setAlpha(0f);
-        header.setTranslationY(-50f);
-        statusCard.setAlpha(0f);
-        statusCard.setTranslationY(100f);
-        actionCard.setAlpha(0f);
-        actionCard.setTranslationY(100f);
-        
-        ObjectAnimator hAlpha = ObjectAnimator.ofFloat(header, "alpha", 0f, 1f);
-        ObjectAnimator hTrans = ObjectAnimator.ofFloat(header, "translationY", -50f, 0f);
-        
-        ObjectAnimator sAlpha = ObjectAnimator.ofFloat(statusCard, "alpha", 0f, 1f);
-        ObjectAnimator sTrans = ObjectAnimator.ofFloat(statusCard, "translationY", 100f, 0f);
-        sTrans.setInterpolator(new OvershootInterpolator(1.2f));
-        
-        ObjectAnimator aAlpha = ObjectAnimator.ofFloat(actionCard, "alpha", 0f, 1f);
-        ObjectAnimator aTrans = ObjectAnimator.ofFloat(actionCard, "translationY", 100f, 0f);
-        aTrans.setInterpolator(new OvershootInterpolator(1.2f));
-        
-        AnimatorSet entrance = new AnimatorSet();
-        entrance.playTogether(hAlpha, hTrans);
-        
-        AnimatorSet cards = new AnimatorSet();
-        cards.play(sAlpha).with(sTrans);
-        cards.play(aAlpha).with(aTrans).after(100);
-        
-        AnimatorSet full = new AnimatorSet();
-        full.playSequentially(entrance, cards);
-        full.setDuration(600);
-        full.start();
+        mainLayout.addView(bottomNavBar);
+
+        rootContainer.addView(mainLayout);
+
+        // Overlay container for modals (Voice Flow, Add Skill)
+        overlayContainer = new FrameLayout(this);
+        overlayContainer.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        overlayContainer.setVisibility(View.GONE);
+        rootContainer.addView(overlayContainer);
+
+        setContentView(rootContainer);
+
+        // Launch into Splash screen
+        showScreen(SCREEN_SPLASH);
     }
-    
-    private void updateState(int state) {
-        String text = "";
-        int color = 0;
-        if (pulseAnimator != null) {
-            pulseAnimator.cancel();
-            statusDot.setScaleX(1f);
-            statusDot.setScaleY(1f);
-            statusDot.setAlpha(1f);
+
+    public void showScreen(int screen) {
+        this.currentScreen = screen;
+        screenContainer.removeAllViews();
+
+        // Control bottom navigation visibility
+        boolean showBottomNav = (screen == SCREEN_DASHBOARD || screen == SCREEN_TODO
+                || screen == SCREEN_PROJECTS || screen == SCREEN_SKILLS || screen == SCREEN_PROFILE);
+        bottomNavBar.setVisibility(showBottomNav ? View.VISIBLE : View.GONE);
+
+        switch (screen) {
+            case SCREEN_SPLASH:
+                SplashView splashView = new SplashView(this, new SplashView.OnSplashFinishedListener() {
+                    @Override
+                    public void onSplashFinished() {
+                        if (storage.isLoggedIn()) {
+                            showScreen(SCREEN_DASHBOARD);
+                        } else {
+                            showScreen(SCREEN_LOGIN);
+                        }
+                    }
+                });
+                screenContainer.addView(splashView);
+                break;
+
+            case SCREEN_LOGIN:
+                LoginView loginView = new LoginView(this, storage, new LoginView.OnLoginSuccessListener() {
+                    @Override
+                    public void onLoginSuccess() {
+                        showScreen(SCREEN_DASHBOARD);
+                    }
+                });
+                screenContainer.addView(loginView);
+                break;
+
+            case SCREEN_DASHBOARD:
+                bottomNavBar.setSelectedTab(BottomNavBar.TAB_HOME);
+                DashboardView dashboardView = new DashboardView(this, storage, new DashboardView.DashboardNavigationListener() {
+                    @Override
+                    public void onOpenLuckyChat() {
+                        showScreen(SCREEN_LUCKY_CHAT);
+                    }
+
+                    @Override
+                    public void onOpenAnyaChat() {
+                        showScreen(SCREEN_ANYA_CHAT);
+                    }
+
+                    @Override
+                    public void onNavigateTab(int tabIndex) {
+                        bottomNavBar.setSelectedTab(tabIndex);
+                        switch (tabIndex) {
+                            case BottomNavBar.TAB_HOME:
+                                showScreen(SCREEN_DASHBOARD);
+                                break;
+                            case BottomNavBar.TAB_TODO:
+                                showScreen(SCREEN_TODO);
+                                break;
+                            case BottomNavBar.TAB_PROJECTS:
+                                showScreen(SCREEN_PROJECTS);
+                                break;
+                            case BottomNavBar.TAB_SKILLS:
+                                showScreen(SCREEN_SKILLS);
+                                break;
+                            case BottomNavBar.TAB_PROFILE:
+                                showScreen(SCREEN_PROFILE);
+                                break;
+                        }
+                    }
+                });
+                screenContainer.addView(dashboardView);
+                break;
+
+            case SCREEN_LUCKY_CHAT:
+                activeChatView = new ChatView(this, ChatView.AGENT_LUCKY, new ChatView.OnChatBackListener() {
+                    @Override
+                    public void onBackFromChat() {
+                        showScreen(SCREEN_DASHBOARD);
+                    }
+
+                    @Override
+                    public void onRequestVoiceInput() {
+                        triggerVoiceFlow();
+                    }
+                });
+                screenContainer.addView(activeChatView);
+                break;
+
+            case SCREEN_ANYA_CHAT:
+                activeChatView = new ChatView(this, ChatView.AGENT_ANYA, new ChatView.OnChatBackListener() {
+                    @Override
+                    public void onBackFromChat() {
+                        showScreen(SCREEN_DASHBOARD);
+                    }
+
+                    @Override
+                    public void onRequestVoiceInput() {
+                        triggerVoiceFlow();
+                    }
+                });
+                screenContainer.addView(activeChatView);
+                break;
+
+            case SCREEN_TODO:
+                bottomNavBar.setSelectedTab(BottomNavBar.TAB_TODO);
+                TodoView todoView = new TodoView(this, storage, new TodoView.OnBackClickListener() {
+                    @Override
+                    public void onBackClicked() {
+                        showScreen(SCREEN_DASHBOARD);
+                    }
+                });
+                screenContainer.addView(todoView);
+                break;
+
+            case SCREEN_PROJECTS:
+                bottomNavBar.setSelectedTab(BottomNavBar.TAB_PROJECTS);
+                ProjectsView projectsView = new ProjectsView(this, storage, new ProjectsView.OnProjectActionCallback() {
+                    @Override
+                    public void onAddProject() {
+                        Toast.makeText(MainActivity.this, "Add Project (P10c Feature Ready)", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                screenContainer.addView(projectsView);
+                break;
+
+            case SCREEN_SKILLS:
+                bottomNavBar.setSelectedTab(BottomNavBar.TAB_SKILLS);
+                skillsView = new SkillsView(this, storage, new SkillsView.OnSkillsActionListener() {
+                    @Override
+                    public void onOpenAddSkillModal() {
+                        openAddSkillModal();
+                    }
+                });
+                screenContainer.addView(skillsView);
+                break;
+
+            case SCREEN_PROFILE:
+                bottomNavBar.setSelectedTab(BottomNavBar.TAB_PROFILE);
+                ProfileView profileView = new ProfileView(this, storage, new ProfileView.OnProfileActionListener() {
+                    @Override
+                    public void onSignOut() {
+                        showScreen(SCREEN_LOGIN);
+                    }
+                });
+                screenContainer.addView(profileView);
+                break;
         }
-        
-        if (state == 0) {
-            text = "Disconnected";
-            color = Color.parseColor("#F44336");
-        } else if (state == 1) {
-            text = "Connecting...";
-            color = Color.parseColor("#FFC107");
-            startPulseAnimation();
-        } else if (state == 2) {
-            text = "Connected";
-            color = Color.parseColor("#4CAF50");
-        }
-        
-        statusText.setText(text);
-        statusText.setTextColor(color);
-        
-        GradientDrawable dotBg = new GradientDrawable();
-        dotBg.setShape(GradientDrawable.OVAL);
-        dotBg.setColor(color);
-        statusDot.setBackground(dotBg);
     }
-    
-    private void startPulseAnimation() {
-        pulseAnimator = ValueAnimator.ofFloat(0.8f, 1.2f);
-        pulseAnimator.setDuration(800);
-        pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        pulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
-        pulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-        pulseAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+
+    private void openAddSkillModal() {
+        overlayContainer.removeAllViews();
+        AddSkillModal modal = new AddSkillModal(this, storage, new AddSkillModal.OnSkillSavedListener() {
             @Override
-            public void onAnimationUpdate(ValueAnimator animation) {
-                float val = (float) animation.getAnimatedValue();
-                statusDot.setScaleX(val);
-                statusDot.setScaleY(val);
-                statusDot.setAlpha(2f - val);
+            public void onSkillSaved() {
+                closeOverlay();
+                if (skillsView != null) skillsView.refresh();
+            }
+
+            @Override
+            public void onDismiss() {
+                closeOverlay();
             }
         });
-        pulseAnimator.start();
+        overlayContainer.addView(modal);
+        overlayContainer.setVisibility(View.VISIBLE);
+    }
+
+    private void triggerVoiceFlow() {
+        // Request audio recording permission at runtime if on Android 6.0+ (API 23+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERMISSION);
+                return;
+            }
+        }
+        showVoiceFlowOverlay();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_AUDIO_PERMISSION) {
+            // Even if denied, gracefully show simulated voice flow with clear notice
+            showVoiceFlowOverlay();
+        }
+    }
+
+    private void showVoiceFlowOverlay() {
+        overlayContainer.removeAllViews();
+        VoiceFlowOverlay voiceOverlay = new VoiceFlowOverlay(this, new VoiceFlowOverlay.VoiceFlowListener() {
+            @Override
+            public void onTranscriptionResult(String text) {
+                closeOverlay();
+                if (activeChatView != null) {
+                    activeChatView.insertTranscribedText(text);
+                }
+            }
+
+            @Override
+            public void onDismissVoiceOverlay() {
+                closeOverlay();
+            }
+        });
+        overlayContainer.addView(voiceOverlay);
+        overlayContainer.setVisibility(View.VISIBLE);
+    }
+
+    private void closeOverlay() {
+        overlayContainer.removeAllViews();
+        overlayContainer.setVisibility(View.GONE);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (overlayContainer.getVisibility() == View.VISIBLE) {
+            closeOverlay();
+            return;
+        }
+
+        if (currentScreen == SCREEN_LUCKY_CHAT || currentScreen == SCREEN_ANYA_CHAT
+                || currentScreen == SCREEN_TODO || currentScreen == SCREEN_PROJECTS
+                || currentScreen == SCREEN_SKILLS || currentScreen == SCREEN_PROFILE) {
+            showScreen(SCREEN_DASHBOARD);
+            return;
+        }
+
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
+        super.onDestroy();
     }
 }
