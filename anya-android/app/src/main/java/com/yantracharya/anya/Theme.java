@@ -26,6 +26,7 @@ public final class Theme {
     public static final int ACCENT_LUCKY = Color.parseColor("#00D2FF");
     public static final int ACCENT_ANYA = Color.parseColor("#9D4EDD");
     public static final int ACCENT_BLUE = Color.parseColor("#2563EB");
+    public static final int COLOR_BLUE = Color.parseColor("#2563EB");
     
     public static final int STATUS_GREEN = Color.parseColor("#10B981");
     public static final int STATUS_AMBER = Color.parseColor("#F59E0B");
