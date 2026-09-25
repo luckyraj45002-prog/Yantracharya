@@ -10,11 +10,11 @@
 | Phase | Description | Status |
 |---|---|---|
 | P1 | Gemini live fix | DONE |
-| P2 | Anya dashboard UI | IN PROGRESS |
-| P3 | Lucky multi-step loop | PENDING |
+| P2 | Anya dashboard UI | DONE |
+| P3 | Lucky multi-step loop | IN PROGRESS |
 | P4 | Memory layer | PENDING |
 | P5 | Lucky↔Anya handshake (debug) | PENDING |
 | P6 | Update all docs | PENDING |
 
 ## Next Up
-- **P2**: Anya dashboard UI (Inside anya-android/ only: dark themed animated dashboard).
+- **P3**: Lucky multi-step loop (execute step 1, observe, replan, keeping propose-only invariant).
