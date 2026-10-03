@@ -1,22 +1,30 @@
 import unittest
+import tempfile
+from pathlib import Path
 from datetime import datetime, timedelta
 from yantra.autonomy.scheduler import TaskScheduler
 from yantra.daemon.queue import MemoryTaskQueue
+from yantra.engine import db
 from yantra.engine.db import init_db, get_connection
 
 class TestScheduler(unittest.TestCase):
     def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_db = Path(self.temp_dir.name) / "test_scheduler.db"
+        self.orig_db_path = db.DB_PATH
+        db.DB_PATH = self.temp_db
         init_db()
-        conn = get_connection()
-        conn.execute("DELETE FROM schedules")
-        conn.execute("DELETE FROM autonomous_runs")
-        conn.commit()
-        conn.close()
         self.queue = MemoryTaskQueue()
         self.scheduler = TaskScheduler(self.queue)
+
+    def tearDown(self):
+        self.scheduler.stop()
+        db.DB_PATH = self.orig_db_path
+        self.temp_dir.cleanup()
         
     def test_calculate_next_run(self):
-        now = datetime.now()
+        # Fixed reference clock: midday (2026-06-15 12:00:00)
+        now = datetime(2026, 6, 15, 12, 0, 0)
         
         # ONE_SHOT
         self.assertIsNone(self.scheduler._calculate_next_run("ONE_SHOT", "", now))
@@ -25,19 +33,25 @@ class TestScheduler(unittest.TestCase):
         next_int = self.scheduler._calculate_next_run("INTERVAL", "60", now)
         self.assertEqual(next_int, now + timedelta(minutes=60))
         
-        # DAILY (future today)
-        future_time = now + timedelta(hours=1)
-        h_str = f"{future_time.hour:02d}:{future_time.minute:02d}"
-        next_daily = self.scheduler._calculate_next_run("DAILY", h_str, now)
-        self.assertEqual(next_daily.hour, future_time.hour)
+        # DAILY (future today: scheduled for 13:00 when now is 12:00)
+        next_daily = self.scheduler._calculate_next_run("DAILY", "13:00", now)
+        self.assertEqual(next_daily.hour, 13)
+        self.assertEqual(next_daily.minute, 0)
         self.assertEqual(next_daily.day, now.day)
         
-        # DAILY (past today -> pushes to tomorrow)
-        past_time = now - timedelta(hours=1)
-        if past_time.day == now.day: # ensure we didn't cross midnight backward in test
-            h_str2 = f"{past_time.hour:02d}:{past_time.minute:02d}"
-            next_daily2 = self.scheduler._calculate_next_run("DAILY", h_str2, now)
-            self.assertEqual(next_daily2.day, (now + timedelta(days=1)).day)
+        # DAILY (past today: scheduled for 11:00 when now is 12:00 -> pushes to tomorrow)
+        next_daily2 = self.scheduler._calculate_next_run("DAILY", "11:00", now)
+        self.assertEqual(next_daily2.hour, 11)
+        self.assertEqual(next_daily2.minute, 0)
+        self.assertEqual(next_daily2.day, (now + timedelta(days=1)).day)
+
+        # DAILY (midnight rollover boundary: at 23:30, schedule for 00:30 pushes to tomorrow)
+        late_night = datetime(2026, 6, 15, 23, 30, 0)
+        next_daily3 = self.scheduler._calculate_next_run("DAILY", "00:30", late_night)
+        self.assertEqual(next_daily3.hour, 0)
+        self.assertEqual(next_daily3.minute, 30)
+        self.assertEqual(next_daily3.day, (late_night + timedelta(days=1)).day)
+
         
     def test_process_due_schedules(self):
         conn = get_connection()

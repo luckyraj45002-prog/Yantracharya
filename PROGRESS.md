@@ -2,7 +2,10 @@
 
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
-- **Baseline Test Count**: 89 total tests (86 passed, 3 failed due to midnight datetime boundary in test_scheduler, sqlite test run accumulation in test_memory, and mock virtual health provider I/O). Python backend code is strictly frozen and preserved.
+- **Baseline Test Count**: 89 total tests (**89 passed, 0 failed** in 45.93s on Python 3.14.7).
+- **Test Isolation & Determinism**:
+  - `tests/test_memory.py`: Isolated using a temporary database sandbox and reliable teardown to eliminate SQLite test-run accumulation.
+  - `tests/test_scheduler.py`: Made fully deterministic via fixed reference clock injection (eliminating nondeterministic `datetime.now()` dependencies and arbitrary conditional skips), while explicitly validating midnight-rollover boundary behavior and using a temp DB.
 - **What Works**:
   - Core Python engine, Permission Engine, Phase 4 HMAC protocol, Gemini provider code.
   - Complete Anya Android App Shell representing all 13 mockup areas:
