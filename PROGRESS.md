@@ -3,13 +3,15 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 100 total tests (**100 passed, 0 failed** in 43.99s on Python 3.14.7).
-- **Android Keystore Session Persistence (P11b2)**:
-  - Added zero-dependency `SessionStore.java` utilizing `AndroidKeyStore` AES-256 (`AES/CBC/PKCS7Padding`) encryption with unique IV generation.
-  - Strict secret protection: tokens (`access_token`, `refresh_token`) are NEVER stored in plain SharedPreferences; only encrypted ciphertext, IVs, and expiry timestamp are persisted.
-  - Zero token/key logging; corrupt or expired tokens fail gracefully and wipe storage without crashing.
-  - Session auto-restore wired on app start (`MainActivity.java` splash sequence): valid unexpired sessions restore directly to dashboard with `SUPABASE` live session badge; expired/corrupt sessions cleanly route to `LoginView`.
-  - Complete Keystore session wipe executed on `signOut()`.
-  - Demo-mode labels and local behavior remain intact and unchanged.
+- **Android Keystore Session Persistence (P11b2 - Hardened with AES-GCM)**:
+  - Upgraded session encryption in `SessionStore.java` to `AES/GCM/NoPadding` with hardware-backed `AndroidKeyStore` AES-256 key (`yantracharya_supabase_gcm_key`).
+  - Provider-generated random 12-byte GCM nonce per encryption + 128-bit authentication tag verification (`GCMParameterSpec`).
+  - Strict fail-closed policy: any authentication failure (tag mismatch, payload tampering, or corrupt data) triggers an immediate `clearSession()` wipe and returns logged-out state with zero crashes.
+  - Legacy migration: previous CBC sessions (`enc_mode != GCM_v1`) are untrusted and cleanly purged on detection, requiring fresh login.
+  - Plain SharedPreferences storage completely avoided: only encrypted ciphertext, nonce, mode tag, and expiry timestamp are persisted.
+  - Tokens and keys are never logged or stored in plaintext. Sign-out executes full session wipe.
+  - Session auto-restore on launch routes valid sessions to dashboard with `SUPABASE` live badge, or expired/purged sessions to `LoginView`.
+  - Demo-mode behavior and labels remain intact and unchanged.
   - Device runtime: UNVERIFIED (validated via static contract review; CI verifies compilation).
 - **Android Supabase Auth (P11b Part 1)**:
   - Added dependency-free `SupabaseAuthService.java` using `HttpURLConnection` against GoTrue endpoints (`/auth/v1/token?grant_type=password` and `/auth/v1/signup`).
@@ -67,7 +69,7 @@
 | P10c | Android Local Features: To-Do, Scheduled Projects, Skills & Modal, Profile, Reality Statuses | DONE |
 | P11a | Supabase Foundation: Config loading, health check, smoke script, unit tests | DONE |
 | P11b | Android Supabase auth wiring (Part 1: Service + Login UI) | DONE |
-| P11b2 | Android session persistence (Keystore-encrypted) | DONE |
+| P11b2 | Android session persistence (Keystore-encrypted AES-GCM) | DONE |
 | P11c | Google OAuth config (user dashboard config needed) | QUEUED |
 | P11d | Profile and sign-out integration | QUEUED |
 

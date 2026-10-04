@@ -11,26 +11,34 @@ import java.security.KeyStore;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
-import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * Phase 11b2 — Android Keystore-Backed Encrypted Session Store.
+ * Phase 11b2 (Hardened) — Android Keystore-Backed Encrypted Session Store (AES-GCM).
  *
  * Security properties:
  * - Tokens are NEVER stored in plain SharedPreferences.
- * - Hardware/Keystore-backed AES key (AndroidKeyStore provider, AES/CBC/PKCS7Padding).
- * - Stores only Base64 ciphertext, initialization vector (IV), and expiration timestamp.
- * - Zero new dependencies (standard android.security.keystore and javax.crypto only).
+ * - Hardware/Keystore-backed AES-256 key (AndroidKeyStore provider, AES/GCM/NoPadding).
+ * - Provider-generated random 12-byte GCM nonce per encryption.
+ * - Stores Base64 ciphertext, nonce, authenticated encryption mode tag, and expiry timestamp.
+ * - Authenticated encryption (AEAD): any tampering or corrupt payload fails GCM tag check.
+ * - Fail-closed: if decryption fails (AEADBadTagException, corrupt data) or legacy format is detected,
+ *   the session is wiped immediately (clearSession) and treated as logged out with zero crashes.
+ * - Zero new dependencies (standard android.security.keystore and javax.crypto standard APIs only).
  * - Never logs tokens, keys, or plaintext.
- * - Corrupt storage or decryption errors cleanly wipe the session without crashing.
  * - Sign out completely deletes all encrypted tokens.
  */
 public class SessionStore {
 
     private static final String PREF_NAME = "yantracharya_secure_session_prefs";
-    private static final String KEY_ALIAS = "yantracharya_supabase_key";
+    private static final String KEY_ALIAS = "yantracharya_supabase_gcm_key";
+    private static final String LEGACY_CBC_KEY_ALIAS = "yantracharya_supabase_key";
     private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
-    private static final String TRANSFORMATION = "AES/CBC/PKCS7Padding";
+    private static final String TRANSFORMATION = "AES/GCM/NoPadding";
+    private static final int GCM_TAG_LENGTH_BITS = 128;
+
+    private static final String KEY_ENC_MODE = "enc_mode";
+    private static final String ENC_MODE_GCM = "GCM_v1";
 
     private static final String KEY_ENC_ACCESS_TOKEN = "enc_access_token";
     private static final String KEY_ENC_ACCESS_TOKEN_IV = "enc_access_token_iv";
@@ -68,14 +76,22 @@ public class SessionStore {
     private SecretKey getOrCreateSecretKey() throws Exception {
         KeyStore keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER);
         keyStore.load(null);
+
+        // Delete legacy CBC key if present to prevent obsolete state
+        if (keyStore.containsAlias(LEGACY_CBC_KEY_ALIAS)) {
+            try {
+                keyStore.deleteEntry(LEGACY_CBC_KEY_ALIAS);
+            } catch (Exception ignored) {}
+        }
+
         if (!keyStore.containsAlias(KEY_ALIAS)) {
             KeyGenerator keyGenerator = KeyGenerator.getInstance(
                     KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER);
             KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
                     KEY_ALIAS,
                     KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setRandomizedEncryptionRequired(true)
                     .build();
             keyGenerator.init(spec);
@@ -91,6 +107,7 @@ public class SessionStore {
         SecretKey secretKey = getOrCreateSecretKey();
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         cipher.init(Cipher.ENCRYPT_MODE, secretKey);
+        // Let the AndroidKeyStore provider generate the random GCM nonce
         byte[] iv = cipher.getIV();
         byte[] cipherText = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
         return new EncryptedResult(
@@ -107,7 +124,8 @@ public class SessionStore {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         byte[] iv = Base64.decode(base64Iv, Base64.NO_WRAP);
         byte[] cipherText = Base64.decode(base64CipherText, Base64.NO_WRAP);
-        cipher.init(Cipher.DECRYPT_MODE, secretKey, new IvParameterSpec(iv));
+        // GCMParameterSpec with 128-bit authentication tag
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
         byte[] plainBytes = cipher.doFinal(cipherText);
         return new String(plainBytes, StandardCharsets.UTF_8);
     }
@@ -128,6 +146,7 @@ public class SessionStore {
             long expiryEpochMs = System.currentTimeMillis() + (session.expiresInSeconds * 1000L);
 
             SharedPreferences.Editor editor = prefs.edit();
+            editor.putString(KEY_ENC_MODE, ENC_MODE_GCM);
             editor.putString(KEY_ENC_ACCESS_TOKEN, encAccessToken.cipherText);
             editor.putString(KEY_ENC_ACCESS_TOKEN_IV, encAccessToken.iv);
             if (encRefreshToken != null) {
@@ -150,6 +169,13 @@ public class SessionStore {
 
     public synchronized SupabaseAuthService.Session loadSession() {
         if (!prefs.contains(KEY_ENC_ACCESS_TOKEN) || !prefs.contains(KEY_ENC_ACCESS_TOKEN_IV)) {
+            return null;
+        }
+
+        // Fail-closed on legacy CBC sessions or unknown format: wipe and logout immediately
+        String encMode = prefs.getString(KEY_ENC_MODE, null);
+        if (!ENC_MODE_GCM.equals(encMode)) {
+            clearSession();
             return null;
         }
 
@@ -182,7 +208,7 @@ public class SessionStore {
 
             return new SupabaseAuthService.Session(accessToken, refreshToken, userId, userEmail, Math.max(0, remainingSeconds));
         } catch (Exception e) {
-            // Corrupted store or decryption failure: cleanly wipe and treat as logged out
+            // Fail-closed on corrupt ciphertext, tag mismatch (AEADBadTagException), or decryption error
             clearSession();
             return null;
         }
