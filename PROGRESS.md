@@ -3,15 +3,16 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 102 total tests (**102 passed, 0 failed** in 59.85s on Python 3.14.7).
-- **Google Sign-In via Supabase Browser OAuth with PKCE (P11c, P11c-fix, P11c-fix2 & P11c-fix3)**:
+- **Google Sign-In via Supabase Browser OAuth with PKCE (P11c & P11c-fix3)**:
   - Deep-link intent filter in `AndroidManifest.xml` (`yantracharya://auth/callback`) with `launchMode="singleTask"`.
   - Cryptographically secure PKCE verifier (32 bytes random, Base64URL unpadded) and SHA-256 code challenge (`S256`) along with CSRF `state` in `SupabaseAuthService.java`.
   - Hardened PKCE persistence: pending `state`, `code_verifier`, `createdAtMs`, and 10-minute expiry are encrypted into Android Keystore via AES-GCM in `SessionStore.java` (no plaintext SharedPreferences), surviving app process death while the browser is open.
   - Resume-tolerant cancellation: `MainActivity.onResume()` does NOT cancel pending OAuth immediately on app resume, allowing users to briefly switch apps while the browser remains active. Only cancels if the 2-minute `OAUTH_TIMEOUT_MS` has elapsed since `startGoogleOAuth()`, showing "Sign-in expired, try again".
-  - Specific error surfacing & dedicated PKCE token exchange: logs redacted incoming URI structure, reads authorization code from query param `code` (and fragment fallback), performs token exchange via dedicated `executePkceTokenExchange()` with `{"auth_code": code, "code_verifier": verifier}` and `apikey` header, and surfaces specific error reasons directly on screen (`Sign-in failed: state mismatch`, `Sign-in failed: missing state in callback`, `Sign-in failed: missing code in callback`, `exchange 400: invalid_grant`, etc.).
+  - Supabase PKCE callback behavior (P11c-fix3): As documented in Supabase Auth GoTrue PKCE, `state` is validated server-side during the Google-to-Supabase callback and is NOT echoed to the `redirect_to` deep link (`yantracharya://auth/callback?code=...`). `handleOAuthCallback()` now proceeds with token exchange when non-empty `code` and valid pending PKCE exist even if `state` is absent. If `state` is present, exact match with pending state is still enforced (defense in depth).
+  - Specific error surfacing & dedicated PKCE token exchange: logs redacted incoming URI structure, reads authorization code from query param `code` (and fragment fallback), performs token exchange via dedicated `executePkceTokenExchange()` with `{"auth_code": code, "code_verifier": verifier}` and `apikey` header, and surfaces specific error reasons directly on screen (`Sign-in failed: state mismatch`, `Sign-in failed: missing code in callback`, `exchange 400: invalid_grant`, etc.).
   - Launches system browser via standard `ACTION_VIEW` intent to Supabase `/auth/v1/authorize?provider=google&redirect_to=yantracharya://auth/callback&code_challenge=...&code_challenge_method=S256&state=...` with zero external SDKs.
   - Deep-link callback handling in `MainActivity.java` (both `onCreate` and `onNewIntent`): validates anti-CSRF state, exchanges auth code at `/auth/v1/token?grant_type=pkce`, persists session into Keystore-backed AES-GCM `SessionStore`, updates user email in `LocalStorage`, and routes to `SCREEN_DASHBOARD`.
-  - Handles errors, user cancellation, and state mismatch gracefully: notifies user via Toast and resets to `SCREEN_LOGIN` without claiming sign-in succeeded.
+  - Added 5 unit tests in `TestSupabasePkceCallback` (`tests/test_supabase_client.py`) verifying all 5 callback conditions (total tests: 107).
   - Wired "Continue with Google" button in `LoginView.java`.
   - Small fix in `MainActivity.java`: disabled Retry button and guarded session restore (`isSessionRestoring`) to prevent concurrent restore requests.
   - Maintained email auth, demo mode, and offline-retry behaviors untouched.

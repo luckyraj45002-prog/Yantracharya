@@ -389,6 +389,13 @@ public class SupabaseAuthService {
             return;
         }
 
+        String code = getParam(uri, "code");
+        if (code == null || code.trim().isEmpty()) {
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Sign-in failed: missing code in callback", 0));
+            return;
+        }
+
         SessionStore.PendingPkce pending = (store != null) ? store.loadPendingPkce() : null;
         if (pending == null) {
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
@@ -396,25 +403,15 @@ public class SupabaseAuthService {
             return;
         }
 
+        // Supabase GoTrue PKCE validates state server-side and does not echo it to the redirect_to URL.
+        // If state is present, require exact match (defense in depth); if absent, proceed with token exchange.
         String returnedState = getParam(uri, "state");
-        if (returnedState == null || returnedState.trim().isEmpty()) {
-            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Sign-in failed: missing state in callback", 0));
-            return;
-        }
-
-        if (!pending.state.equals(returnedState.trim())) {
-            // Reject this specific callback without wiping in-flight pending state
-            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Sign-in failed: state mismatch", 0));
-            return;
-        }
-
-        String code = getParam(uri, "code");
-        if (code == null || code.trim().isEmpty()) {
-            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Sign-in failed: missing code in callback", 0));
-            return;
+        if (returnedState != null && !returnedState.trim().isEmpty()) {
+            if (!pending.state.equals(returnedState.trim())) {
+                postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                        "Sign-in failed: state mismatch", 0));
+                return;
+            }
         }
 
         String verifier = pending.codeVerifier;

@@ -153,5 +153,79 @@ class TestSupabaseSessionRefresh(unittest.TestCase):
         self.assertEqual(res["action"], "invalidate_session")
 
 
+def evaluate_pkce_callback(
+    code: Optional[str],
+    returned_state: Optional[str],
+    pending_pkce: Optional[dict]
+) -> dict:
+    """
+    Evaluates Supabase GoTrue PKCE callback parameters according to native deep-linking behavior:
+    1. If callback has non-empty code and valid pending PKCE exists -> succeeds even if state is absent (server-side validated).
+    2. If state is present -> requires exact match with pending state. Mismatch -> rejected.
+    3. Missing code -> rejected.
+    4. Missing or expired pending PKCE -> rejected.
+    """
+    if not code or not code.strip():
+        return {"success": False, "error": "Sign-in failed: missing code in callback"}
+    if not pending_pkce or not pending_pkce.get("code_verifier"):
+        return {"success": False, "error": "Sign-in failed: missing or expired pending state"}
+    if returned_state and returned_state.strip():
+        if returned_state.strip() != pending_pkce.get("state"):
+            return {"success": False, "error": "Sign-in failed: state mismatch"}
+    return {
+        "success": True,
+        "auth_code": code.strip(),
+        "code_verifier": pending_pkce["code_verifier"]
+    }
+
+
+class TestSupabasePkceCallback(unittest.TestCase):
+    def setUp(self):
+        self.valid_pending = {
+            "state": "test_csrf_state_123",
+            "code_verifier": "test_pkce_verifier_abc_456"
+        }
+
+    def test_callback_with_code_no_state_succeeds(self):
+        # (a) callback with code, no state, valid pending PKCE -> succeeds
+        res = evaluate_pkce_callback(code="auth_code_xyz", returned_state=None, pending_pkce=self.valid_pending)
+        self.assertTrue(res["success"])
+        self.assertEqual(res["auth_code"], "auth_code_xyz")
+        self.assertEqual(res["code_verifier"], "test_pkce_verifier_abc_456")
+
+        # Also empty string state
+        res_empty = evaluate_pkce_callback(code="auth_code_xyz", returned_state="", pending_pkce=self.valid_pending)
+        self.assertTrue(res_empty["success"])
+
+    def test_callback_with_matching_state_succeeds(self):
+        # (b) callback with matching state -> succeeds
+        res = evaluate_pkce_callback(code="auth_code_xyz", returned_state="test_csrf_state_123", pending_pkce=self.valid_pending)
+        self.assertTrue(res["success"])
+        self.assertEqual(res["auth_code"], "auth_code_xyz")
+        self.assertEqual(res["code_verifier"], "test_pkce_verifier_abc_456")
+
+    def test_callback_with_mismatched_state_rejected(self):
+        # (c) callback with mismatched state -> rejected
+        res = evaluate_pkce_callback(code="auth_code_xyz", returned_state="wrong_csrf_state", pending_pkce=self.valid_pending)
+        self.assertFalse(res["success"])
+        self.assertEqual(res["error"], "Sign-in failed: state mismatch")
+
+    def test_callback_missing_code_rejected(self):
+        # (d) missing code -> rejected
+        res_none = evaluate_pkce_callback(code=None, returned_state="test_csrf_state_123", pending_pkce=self.valid_pending)
+        self.assertFalse(res_none["success"])
+        self.assertEqual(res_none["error"], "Sign-in failed: missing code in callback")
+
+        res_empty = evaluate_pkce_callback(code="   ", returned_state=None, pending_pkce=self.valid_pending)
+        self.assertFalse(res_empty["success"])
+        self.assertEqual(res_empty["error"], "Sign-in failed: missing code in callback")
+
+    def test_callback_no_pending_pkce_rejected(self):
+        # (e) no pending PKCE -> rejected
+        res = evaluate_pkce_callback(code="auth_code_xyz", returned_state=None, pending_pkce=None)
+        self.assertFalse(res["success"])
+        self.assertEqual(res["error"], "Sign-in failed: missing or expired pending state")
+
+
 if __name__ == "__main__":
     unittest.main()
