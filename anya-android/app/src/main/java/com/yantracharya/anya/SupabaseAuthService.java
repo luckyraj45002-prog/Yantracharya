@@ -1,0 +1,294 @@
+package com.yantracharya.anya;
+
+import android.os.Handler;
+import android.os.Looper;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Phase 11b (Part 1) — Supabase Email/Password Auth Service.
+ *
+ * Uses standard library HttpURLConnection against GoTrue REST endpoints:
+ *   - Sign Up: POST /auth/v1/signup
+ *   - Sign In: POST /auth/v1/token?grant_type=password
+ *
+ * Security properties:
+ *   - Zero new dependencies.
+ *   - Passwords are never stored on disk or logged; only held briefly in memory during the request.
+ *   - In Part 1, sessions are kept in-memory; encrypted Keystore persistence is queued for Part 2.
+ *   - Callbacks run safely on the Android main UI thread.
+ */
+public class SupabaseAuthService {
+
+    public enum AuthErrorType {
+        INVALID_CREDENTIALS,
+        EMAIL_NOT_CONFIRMED,
+        EMAIL_CONFIRMATION_REQUIRED,
+        RATE_LIMITED,
+        NETWORK_ERROR,
+        UNKNOWN_ERROR
+    }
+
+    public static class AuthError {
+        public final AuthErrorType type;
+        public final String message;
+        public final int httpStatus;
+
+        public AuthError(AuthErrorType type, String message, int httpStatus) {
+            this.type = type;
+            this.message = message;
+            this.httpStatus = httpStatus;
+        }
+    }
+
+    public static class Session {
+        public final String accessToken;
+        public final String refreshToken;
+        public final String userId;
+        public final String userEmail;
+        public final long expiresInSeconds;
+
+        public Session(String accessToken, String refreshToken, String userId, String userEmail, long expiresInSeconds) {
+            this.accessToken = accessToken;
+            this.refreshToken = refreshToken;
+            this.userId = userId;
+            this.userEmail = userEmail;
+            this.expiresInSeconds = expiresInSeconds;
+        }
+    }
+
+    public interface AuthCallback {
+        void onSuccess(Session session, String message);
+        void onError(AuthError error);
+    }
+
+    private static SupabaseAuthService instance;
+
+    public static synchronized SupabaseAuthService getInstance() {
+        if (instance == null) {
+            instance = new SupabaseAuthService();
+        }
+        return instance;
+    }
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private Session currentSession = null;
+    private boolean isSupabaseAuthenticated = false;
+
+    private SupabaseAuthService() {}
+
+    public synchronized Session getCurrentSession() {
+        return currentSession;
+    }
+
+    public synchronized boolean isSupabaseAuthenticated() {
+        return isSupabaseAuthenticated && currentSession != null;
+    }
+
+    public synchronized void signOut() {
+        currentSession = null;
+        isSupabaseAuthenticated = false;
+    }
+
+    public String getBaseUrl() {
+        String url = BuildConfig.SUPABASE_URL;
+        if (url == null || url.trim().isEmpty()) {
+            url = "https://ixsutkqqygodqrqcvprx.supabase.co";
+        }
+        url = url.trim();
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        if (url.endsWith("/rest/v1")) {
+            url = url.substring(0, url.length() - "/rest/v1".length());
+        }
+        return url;
+    }
+
+    public String getAnonKey() {
+        return BuildConfig.SUPABASE_ANON_KEY != null ? BuildConfig.SUPABASE_ANON_KEY.trim() : "";
+    }
+
+    public void signIn(String email, String password, AuthCallback callback) {
+        if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "Please enter both email and password.", 0));
+            return;
+        }
+
+        try {
+            JSONObject body = new JSONObject();
+            body.put("email", email.trim());
+            body.put("password", password);
+            executePost("/auth/v1/token?grant_type=password", body, callback, false);
+        } catch (Exception e) {
+            postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR, "Failed to build request: " + e.getMessage(), 0));
+        }
+    }
+
+    public void signUp(String email, String password, AuthCallback callback) {
+        if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "Please enter both email and password.", 0));
+            return;
+        }
+
+        try {
+            JSONObject body = new JSONObject();
+            body.put("email", email.trim());
+            body.put("password", password);
+            executePost("/auth/v1/signup", body, callback, true);
+        } catch (Exception e) {
+            postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR, "Failed to build request: " + e.getMessage(), 0));
+        }
+    }
+
+    private void executePost(String endpointPath, JSONObject bodyJson, final AuthCallback callback, final boolean isSignUp) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    String baseUrl = getBaseUrl();
+                    URL url = new URL(baseUrl + endpointPath);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setRequestProperty("Accept", "application/json");
+
+                    String anonKey = getAnonKey();
+                    if (anonKey != null && !anonKey.isEmpty()) {
+                        conn.setRequestProperty("apikey", anonKey);
+                        conn.setRequestProperty("Authorization", "Bearer " + anonKey);
+                    }
+
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(10000);
+                    conn.setDoOutput(true);
+
+                    byte[] input = bodyJson.toString().getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(input, 0, input.length);
+                    }
+
+                    int statusCode = conn.getResponseCode();
+                    InputStream is = (statusCode >= 200 && statusCode < 300)
+                            ? conn.getInputStream()
+                            : conn.getErrorStream();
+
+                    StringBuilder responseSb = new StringBuilder();
+                    if (is != null) {
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) {
+                                responseSb.append(line);
+                            }
+                        }
+                    }
+                    String respStr = responseSb.toString();
+
+                    if (statusCode >= 200 && statusCode < 300) {
+                        JSONObject respJson = new JSONObject(respStr);
+                        String token = respJson.optString("access_token", "");
+                        String refresh = respJson.optString("refresh_token", "");
+                        long expires = respJson.optLong("expires_in", 3600);
+
+                        JSONObject userObj = respJson.optJSONObject("user");
+                        String userId = (userObj != null) ? userObj.optString("id", "") : respJson.optString("id", "");
+                        String userEmail = (userObj != null) ? userObj.optString("email", "") : respJson.optString("email", "");
+
+                        if (token.isEmpty() && isSignUp) {
+                            postError(callback, new AuthError(
+                                    AuthErrorType.EMAIL_CONFIRMATION_REQUIRED,
+                                    "Sign up successful! Please check your email inbox to confirm your account before signing in.",
+                                    statusCode
+                            ));
+                            return;
+                        }
+
+                        Session session = new Session(token, refresh, userId, userEmail, expires);
+                        synchronized (SupabaseAuthService.this) {
+                            currentSession = session;
+                            isSupabaseAuthenticated = true;
+                        }
+                        postSuccess(callback, session, isSignUp ? "Account created successfully!" : "Signed in successfully!");
+                    } else {
+                        AuthError error = parseErrorResponse(statusCode, respStr);
+                        postError(callback, error);
+                    }
+                } catch (Exception e) {
+                    postError(callback, new AuthError(
+                            AuthErrorType.NETWORK_ERROR,
+                            "Network connection failed: " + e.getClass().getSimpleName(),
+                            0
+                    ));
+                } finally {
+                    if (conn != null) {
+                        conn.disconnect();
+                    }
+                }
+            }
+        });
+    }
+
+    private AuthError parseErrorResponse(int statusCode, String responseBody) {
+        String msg = "Authentication failed (HTTP " + statusCode + ")";
+        AuthErrorType type = AuthErrorType.UNKNOWN_ERROR;
+
+        try {
+            JSONObject errJson = new JSONObject(responseBody);
+            String desc = errJson.optString("error_description", "");
+            String err = errJson.optString("error", "");
+            String message = errJson.optString("msg", errJson.optString("message", ""));
+
+            String combined = (desc + " " + err + " " + message).toLowerCase();
+            if (combined.contains("invalid login credentials") || combined.contains("invalid grant")) {
+                type = AuthErrorType.INVALID_CREDENTIALS;
+                msg = "Invalid email or password.";
+            } else if (combined.contains("email not confirmed")) {
+                type = AuthErrorType.EMAIL_NOT_CONFIRMED;
+                msg = "Please verify your email address before signing in.";
+            } else if (statusCode == 429) {
+                type = AuthErrorType.RATE_LIMITED;
+                msg = "Too many requests. Please wait a moment and try again.";
+            } else if (!message.isEmpty()) {
+                msg = message;
+            } else if (!desc.isEmpty()) {
+                msg = desc;
+            }
+        } catch (Exception ignored) {}
+
+        return new AuthError(type, msg, statusCode);
+    }
+
+    private void postSuccess(final AuthCallback callback, final Session session, final String message) {
+        if (callback != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    callback.onSuccess(session, message);
+                }
+            });
+        }
+    }
+
+    private void postError(final AuthCallback callback, final AuthError error) {
+        if (callback != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    callback.onError(error);
+                }
+            });
+        }
+    }
+}

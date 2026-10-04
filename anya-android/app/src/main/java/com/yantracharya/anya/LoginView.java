@@ -121,7 +121,7 @@ public class LoginView extends LinearLayout {
         dividerLayout.addView(rightLine);
         content.addView(dividerLayout);
 
-        // Continue with Email Button
+        // Continue with Email Button (Live Supabase Auth)
         LinearLayout btnEmail = createButtonContainer(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 24));
         TextView emailText = new TextView(getContext());
         emailText.setText("✉   Continue with Email");
@@ -132,7 +132,7 @@ public class LoginView extends LinearLayout {
         btnEmail.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                showP11AuthPendingDialog("Email");
+                showEmailAuthDialog();
             }
         });
         content.addView(btnEmail);
@@ -165,7 +165,7 @@ public class LoginView extends LinearLayout {
 
         // Security / Supabase note
         TextView footerNote = new TextView(getContext());
-        footerNote.setText("Your data is secured with Supabase\n(Demo Mode • No external credentials required)");
+        footerNote.setText("Your data is secured with Supabase\n(Live Auth Available • Demo Mode Supported)");
         footerNote.setTextColor(Theme.TEXT_MUTED);
         footerNote.setTextSize(11f);
         footerNote.setGravity(Gravity.CENTER);
@@ -190,10 +190,123 @@ public class LoginView extends LinearLayout {
         return btn;
     }
 
+    private void showEmailAuthDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        builder.setTitle("Supabase Authentication");
+
+        LinearLayout layout = new LinearLayout(getContext());
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = Theme.dpToPx(getContext(), 20);
+        layout.setPadding(pad, pad, pad, pad);
+
+        final android.widget.EditText emailInput = new android.widget.EditText(getContext());
+        emailInput.setHint("Email address");
+        emailInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        emailInput.setTextColor(Theme.TEXT_PRIMARY);
+        emailInput.setHintTextColor(Theme.TEXT_MUTED);
+        layout.addView(emailInput);
+
+        final android.widget.EditText passwordInput = new android.widget.EditText(getContext());
+        passwordInput.setHint("Password");
+        passwordInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passwordInput.setTextColor(Theme.TEXT_PRIMARY);
+        passwordInput.setHintTextColor(Theme.TEXT_MUTED);
+        LayoutParams passParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        passParams.topMargin = Theme.dpToPx(getContext(), 12);
+        passwordInput.setLayoutParams(passParams);
+        layout.addView(passwordInput);
+
+        final TextView statusText = new TextView(getContext());
+        statusText.setTextSize(12f);
+        statusText.setVisibility(View.GONE);
+        LayoutParams statusParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = Theme.dpToPx(getContext(), 12);
+        statusText.setLayoutParams(statusParams);
+        layout.addView(statusText);
+
+        builder.setView(layout);
+        builder.setPositiveButton("Sign In", null);
+        builder.setNeutralButton("Sign Up", null);
+        builder.setNegativeButton("Cancel", null);
+
+        final AlertDialog dialog = builder.create();
+        dialog.show();
+
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String email = emailInput.getText().toString();
+                String pass = passwordInput.getText().toString();
+                statusText.setVisibility(View.VISIBLE);
+                statusText.setTextColor(Theme.TEXT_SECONDARY);
+                statusText.setText("Signing in with Supabase...");
+
+                SupabaseAuthService.getInstance().signIn(email, pass, new SupabaseAuthService.AuthCallback() {
+                    @Override
+                    public void onSuccess(SupabaseAuthService.Session session, String message) {
+                        storage.setLoggedIn(true);
+                        storage.setAuthProvider("SUPABASE");
+                        if (session.userEmail != null && !session.userEmail.isEmpty()) {
+                            storage.setUserEmail(session.userEmail);
+                        }
+                        dialog.dismiss();
+                        if (listener != null) {
+                            listener.onLoginSuccess();
+                        }
+                    }
+
+                    @Override
+                    public void onError(SupabaseAuthService.AuthError error) {
+                        statusText.setVisibility(View.VISIBLE);
+                        statusText.setTextColor(Color.parseColor("#EF4444"));
+                        statusText.setText(error.message);
+                    }
+                });
+            }
+        });
+
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String email = emailInput.getText().toString();
+                String pass = passwordInput.getText().toString();
+                statusText.setVisibility(View.VISIBLE);
+                statusText.setTextColor(Theme.TEXT_SECONDARY);
+                statusText.setText("Creating account on Supabase...");
+
+                SupabaseAuthService.getInstance().signUp(email, pass, new SupabaseAuthService.AuthCallback() {
+                    @Override
+                    public void onSuccess(SupabaseAuthService.Session session, String message) {
+                        storage.setLoggedIn(true);
+                        storage.setAuthProvider("SUPABASE");
+                        if (session.userEmail != null && !session.userEmail.isEmpty()) {
+                            storage.setUserEmail(session.userEmail);
+                        }
+                        dialog.dismiss();
+                        if (listener != null) {
+                            listener.onLoginSuccess();
+                        }
+                    }
+
+                    @Override
+                    public void onError(SupabaseAuthService.AuthError error) {
+                        statusText.setVisibility(View.VISIBLE);
+                        if (error.type == SupabaseAuthService.AuthErrorType.EMAIL_CONFIRMATION_REQUIRED) {
+                            statusText.setTextColor(Color.parseColor("#10B981")); // Green
+                        } else {
+                            statusText.setTextColor(Color.parseColor("#EF4444")); // Red
+                        }
+                        statusText.setText(error.message);
+                    }
+                });
+            }
+        });
+    }
+
     private void showP11AuthPendingDialog(String providerName) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
         builder.setTitle(providerName + " Authentication Pending");
-        builder.setMessage(providerName + " authentication with live Supabase credentials is queued for Phase 11 configuration.\n\nWould you like to explore the full UI in Demo Mode now?");
+        builder.setMessage(providerName + " authentication with Supabase is queued for Phase 11c configuration.\n\nWould you like to explore the app in Demo Mode now?");
         builder.setPositiveButton("Continue in Demo Mode", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
@@ -206,8 +319,10 @@ public class LoginView extends LinearLayout {
 
     private void proceedInDemoMode() {
         storage.setLoggedIn(true);
+        storage.setAuthProvider("DEMO");
         if (listener != null) {
             listener.onLoginSuccess();
         }
     }
 }
+

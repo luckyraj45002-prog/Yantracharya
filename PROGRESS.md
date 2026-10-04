@@ -3,6 +3,13 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 100 total tests (**100 passed, 0 failed** in 43.99s on Python 3.14.7).
+- **Android Supabase Auth (P11b Part 1)**:
+  - Added dependency-free `SupabaseAuthService.java` using `HttpURLConnection` against GoTrue endpoints (`/auth/v1/token?grant_type=password` and `/auth/v1/signup`).
+  - Passwords strictly held in memory during the HTTPS call; zero disk persistence for passwords or tokens in Part 1.
+  - In-memory session tracking active; sessions cleared on sign out. Plain SharedPreferences disk storage blocked until P11b2 Keystore encryption.
+  - Wired `LoginView.java` with live Email/Password dialog for both sign in and sign up with typed errors (invalid credentials, email confirmation needed, rate limits).
+  - Maintained fallback Demo mode (`storage.setAuthProvider("DEMO")`) vs live Supabase mode (`storage.setAuthProvider("SUPABASE")`).
+  - Runtime behavior: UNVERIFIED (validated via Python REST contract & static code review; CI verifies build).
 - **Supabase Foundation (P11a)**:
   - Added dependency-free `yantra/engine/supabase_client.py` providing safe environment/.env config loading and auth health checking (`/auth/v1/health`).
   - Resilient URL normalization strips path fragments like `/rest/v1` to reliably query Supabase Auth.
@@ -51,10 +58,12 @@
 | P10b | Android Chat & Voice: Lucky & Anya Chat, Simulated AI Responses, SpeechRecognizer & TTS Flow | DONE |
 | P10c | Android Local Features: To-Do, Scheduled Projects, Skills & Modal, Profile, Reality Statuses | DONE |
 | P11a | Supabase Foundation: Config loading, health check, smoke script, unit tests | DONE |
-| P11b | Android Supabase auth wiring | QUEUED |
+| P11b | Android Supabase auth wiring (Part 1: Service + Login UI) | DONE |
+| P11b2 | Android session persistence (Keystore-encrypted) | QUEUED |
 | P11c | Google OAuth config (user dashboard work needed) | QUEUED |
 | P11d | Profile and sign-out integration | QUEUED |
 
 ## Next Up
-- **Phase P11b**: Wire Android Supabase auth flow and token persistence.
+- **Phase P11b2**: Keystore-encrypted session persistence for Android.
+
 

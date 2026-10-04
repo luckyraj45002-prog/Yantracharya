@@ -20,6 +20,8 @@ public class LocalStorage {
     private static final String KEY_PROJECTS = "key_projects";
     private static final String KEY_SKILLS = "key_skills";
 
+    private static final String KEY_AUTH_PROVIDER = "key_auth_provider";
+
     private final SharedPreferences prefs;
 
     public LocalStorage(Context context) {
@@ -39,8 +41,24 @@ public class LocalStorage {
         return prefs.getString(KEY_USER_NAME, "Lucky Raj");
     }
 
+    public void setUserName(String name) {
+        prefs.edit().putString(KEY_USER_NAME, name).apply();
+    }
+
     public String getUserEmail() {
         return prefs.getString(KEY_USER_EMAIL, "luckyraj@example.com");
+    }
+
+    public void setUserEmail(String email) {
+        prefs.edit().putString(KEY_USER_EMAIL, email).apply();
+    }
+
+    public String getAuthProvider() {
+        return prefs.getString(KEY_AUTH_PROVIDER, "DEMO");
+    }
+
+    public void setAuthProvider(String provider) {
+        prefs.edit().putString(KEY_AUTH_PROVIDER, provider).apply();
     }
 
     public void seedDefaultDataIfNeeded() {

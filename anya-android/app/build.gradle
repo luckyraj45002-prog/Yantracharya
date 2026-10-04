@@ -12,6 +12,15 @@ android {
         targetSdk 34
         versionCode 1
         versionName '0.1.0'
+
+        // P11b: Supabase REST auth endpoints (non-secret publishable values)
+        // User can optionally override SUPABASE_ANON_KEY if gateway enforces it:
+        buildConfigField "String", "SUPABASE_URL", "\"https://ixsutkqqygodqrqcvprx.supabase.co\""
+        buildConfigField "String", "SUPABASE_ANON_KEY", "\"\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     buildTypes {
