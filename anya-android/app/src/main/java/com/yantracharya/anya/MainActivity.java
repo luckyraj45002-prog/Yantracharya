@@ -9,6 +9,9 @@ import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -401,6 +404,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onOfflineRetry(String reason) {
+                if (!isFinishing()) showOfflineRetryScreen(targetScreen, reason);
+            }
+
+            @Override
             public void onFailed() {
                 storage.setLoggedIn(false);
                 if (!isFinishing()) {
@@ -409,6 +417,84 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private void showOfflineRetryScreen(final int targetScreen, String reason) {
+        currentScreen = SCREEN_SPLASH;
+        screenContainer.removeAllViews();
+        bottomNavBar.setVisibility(View.GONE);
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER);
+        int pad = Theme.dpToPx(this, 24);
+        layout.setPadding(pad, pad, pad, pad);
+        layout.setBackgroundColor(Theme.BG_DARK);
+
+        TextView icon = new TextView(this);
+        icon.setText("⚡");
+        icon.setTextSize(40f);
+        icon.setGravity(Gravity.CENTER);
+        layout.addView(icon);
+
+        TextView title = new TextView(this);
+        title.setText(reason != null && !reason.isEmpty() ? reason : "Can't verify session — Retry");
+        title.setTextColor(Theme.TEXT_PRIMARY);
+        title.setTextSize(18f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = Theme.dpToPx(this, 16);
+        title.setLayoutParams(titleParams);
+        layout.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("You are offline or the server could not be reached.\nYour encrypted session is preserved.");
+        subtitle.setTextColor(Theme.TEXT_MUTED);
+        subtitle.setTextSize(13f);
+        subtitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subParams.topMargin = Theme.dpToPx(this, 8);
+        subParams.bottomMargin = Theme.dpToPx(this, 24);
+        subtitle.setLayoutParams(subParams);
+        layout.addView(subtitle);
+
+        Button retryBtn = new Button(this);
+        retryBtn.setText("Retry");
+        retryBtn.setTextColor(Color.WHITE);
+        retryBtn.setBackground(Theme.createCardDrawable(Theme.ACCENT_LUCKY, 0, Theme.dpToPx(this, 12), 0));
+        retryBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runSessionRestore(targetScreen);
+            }
+        });
+        layout.addView(retryBtn);
+
+        TextView signoutOption = new TextView(this);
+        signoutOption.setText("Sign In with Another Account");
+        signoutOption.setTextColor(Theme.TEXT_SECONDARY);
+        signoutOption.setTextSize(13f);
+        signoutOption.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams signoutParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        signoutParams.topMargin = Theme.dpToPx(this, 16);
+        signoutOption.setLayoutParams(signoutParams);
+        signoutOption.setClickable(true);
+        signoutOption.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                SupabaseAuthService.getInstance().signOut();
+                storage.setLoggedIn(false);
+                showScreen(SCREEN_LOGIN);
+            }
+        });
+        layout.addView(signoutOption);
+
+        screenContainer.addView(layout, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
     @Override

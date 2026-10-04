@@ -8,3 +8,5 @@ anya-android/.gradle/
 local.properties
 .freebuff/
 .env
+supabase password.txt
+debug_gemini.py

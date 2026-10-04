@@ -126,13 +126,21 @@ public class SupabaseAuthService {
 
     public interface RestoreCallback {
         void onRestored();
+        void onOfflineRetry(String reason);
         void onFailed();
+    }
+
+    private enum RefreshStatus {
+        SUCCESS,
+        TRANSIENT_FAILURE,
+        INVALID_GRANT
     }
 
     /**
      * P11e: one-shot launch/resume restore. Valid token -> restore. Expired/near-expiry token with a
-     * refresh token -> POST /auth/v1/token?grant_type=refresh_token on a worker thread. Any failure,
-     * missing refresh token, or corrupt store clears the encrypted session. No polling.
+     * refresh token -> POST /auth/v1/token?grant_type=refresh_token on a worker thread.
+     * Transient failures (network errors, timeouts, HTTP 5xx, 429) preserve the AES-GCM session in SessionStore
+     * and trigger onOfflineRetry. Only explicit invalid_grant or corrupt data clears the session.
      */
     public void restoreOrRefresh(Context context, final RestoreCallback callback) {
         init(context);
@@ -143,7 +151,6 @@ public class SupabaseAuthService {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                boolean ok = false;
                 try {
                     Session stored = (ctx != null)
                             ? SessionStore.getInstance(ctx).loadSessionIgnoringExpiry() : null;
@@ -153,23 +160,33 @@ public class SupabaseAuthService {
                                 currentSession = stored;
                                 isSupabaseAuthenticated = true;
                             }
-                            ok = true;
+                            postRestored(callback);
+                            return;
                         } else if (stored.refreshToken != null && !stored.refreshToken.isEmpty()) {
-                            ok = refreshTokens(ctx, stored);
+                            RefreshStatus status = refreshTokens(ctx, stored);
+                            if (status == RefreshStatus.SUCCESS) {
+                                postRestored(callback);
+                                return;
+                            } else if (status == RefreshStatus.TRANSIENT_FAILURE) {
+                                synchronized (SupabaseAuthService.this) {
+                                    currentSession = stored;
+                                    isSupabaseAuthenticated = false;
+                                }
+                                postOfflineRetry(callback, "Can't verify session — Retry");
+                                return;
+                            }
                         }
                     }
-                } catch (Exception ignored) {
-                    ok = false;
-                }
-                if (!ok) {
-                    signOut();
-                }
-                postRestore(callback, ok);
+                } catch (Exception ignored) {}
+
+                // Invalidate session only for explicit invalid_grant or corrupt/missing data
+                signOut();
+                postFailed(callback);
             }
         });
     }
 
-    private boolean refreshTokens(Context ctx, Session stored) {
+    private RefreshStatus refreshTokens(Context ctx, Session stored) {
         HttpURLConnection conn = null;
         try {
             JSONObject body = new JSONObject();
@@ -193,42 +210,46 @@ public class SupabaseAuthService {
             }
 
             int status = conn.getResponseCode();
-            if (status < 200 || status >= 300) {
-                return false;
-            }
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line);
+            if (status >= 200 && status < 300) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line);
+                    }
                 }
-            }
-            JSONObject json = new JSONObject(sb.toString());
-            String newAccess = json.optString("access_token", "");
-            if (newAccess.isEmpty()) {
-                return false;
-            }
-            String newRefresh = json.optString("refresh_token", "");
-            if (newRefresh.isEmpty()) {
-                newRefresh = stored.refreshToken;
-            }
-            long expires = json.optLong("expires_in", 3600);
-            JSONObject user = json.optJSONObject("user");
-            String userId = (user != null) ? user.optString("id", stored.userId) : stored.userId;
-            String userEmail = (user != null) ? user.optString("email", stored.userEmail) : stored.userEmail;
+                JSONObject json = new JSONObject(sb.toString());
+                String newAccess = json.optString("access_token", "");
+                if (newAccess.isEmpty()) {
+                    return RefreshStatus.INVALID_GRANT;
+                }
+                String newRefresh = json.optString("refresh_token", "");
+                if (newRefresh.isEmpty()) {
+                    newRefresh = stored.refreshToken;
+                }
+                long expires = json.optLong("expires_in", 3600);
+                JSONObject user = json.optJSONObject("user");
+                String userId = (user != null) ? user.optString("id", stored.userId) : stored.userId;
+                String userEmail = (user != null) ? user.optString("email", stored.userEmail) : stored.userEmail;
 
-            Session refreshed = new Session(newAccess, newRefresh, userId, userEmail, expires);
-            // saveSession writes all keys in a single SharedPreferences commit (atomic apply).
-            if (!SessionStore.getInstance(ctx).saveSession(refreshed)) {
-                return false;
+                Session refreshed = new Session(newAccess, newRefresh, userId, userEmail, expires);
+                if (!SessionStore.getInstance(ctx).saveSession(refreshed)) {
+                    return RefreshStatus.INVALID_GRANT;
+                }
+                synchronized (this) {
+                    currentSession = refreshed;
+                    isSupabaseAuthenticated = true;
+                }
+                return RefreshStatus.SUCCESS;
+            } else if (status == 429 || status >= 500) {
+                return RefreshStatus.TRANSIENT_FAILURE;
+            } else {
+                return RefreshStatus.INVALID_GRANT;
             }
-            synchronized (this) {
-                currentSession = refreshed;
-                isSupabaseAuthenticated = true;
-            }
-            return true;
+        } catch (java.io.IOException e) {
+            return RefreshStatus.TRANSIENT_FAILURE;
         } catch (Exception e) {
-            return false;
+            return RefreshStatus.TRANSIENT_FAILURE;
         } finally {
             if (conn != null) {
                 conn.disconnect();
@@ -236,16 +257,34 @@ public class SupabaseAuthService {
         }
     }
 
-    private void postRestore(final RestoreCallback callback, final boolean ok) {
+    private void postRestored(final RestoreCallback callback) {
         if (callback != null) {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (ok) {
-                        callback.onRestored();
-                    } else {
-                        callback.onFailed();
-                    }
+                    callback.onRestored();
+                }
+            });
+        }
+    }
+
+    private void postOfflineRetry(final RestoreCallback callback, final String reason) {
+        if (callback != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    callback.onOfflineRetry(reason);
+                }
+            });
+        }
+    }
+
+    private void postFailed(final RestoreCallback callback) {
+        if (callback != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    callback.onFailed();
                 }
             });
         }

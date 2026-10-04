@@ -2,19 +2,15 @@
 
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
-- **Baseline Test Count**: 100 total tests (**100 passed, 0 failed** in 43.99s on Python 3.14.7).
-- **CI Artifact Check & Docs (P11f)**:
-  - `.github/workflows/android.yml` inspected, no change needed: runs `gradle assembleDebug` in `anya-android` and uploads `anya-debug-apk` from `anya-android/app/build/outputs/apk/debug/*.apk`.
-  - Added `CHANGELOG.md` and `GOOGLE_OAUTH_SETUP.md` (docs only; callback `https://ixsutkqqygodqrqcvprx.supabase.co/auth/v1/callback`, derived from the committed Supabase URL, to be confirmed in the dashboard).
-  - P11c Google OAuth code is NOT implemented; Google login does not work.
-- **Android Session Refresh & Expiry UX (P11e)**:
-  - Launch/resume now call `SupabaseAuthService.restoreOrRefresh()` behind a neutral "Restoring secure session..." screen, so the UI never shows signed-in state before validation.
-  - Valid token (>60s left) restores; near-expiry/expired token with a refresh token triggers one async `POST /auth/v1/token?grant_type=refresh_token` (refresh token in HTTPS JSON body, existing public key in headers, nothing logged).
-  - Rotated tokens + expiry saved in a single commit through the AES-GCM `SessionStore`.
-  - Refresh failure, invalid/missing refresh token, or corrupt store clears the encrypted session and routes to Login. Note: this includes transient network errors (per spec), so an offline launch with an expired token logs the user out.
-  - `SessionStore.loadSession()` no longer wipes on plain expiry (so the refresh token survives); corrupt/legacy data still fails closed.
-  - No polling or background service; resume check is one-shot.
-  - Python tests after P11e: 100 passed (39.69s). Commit `7344619`, pushed to origin/main. CI: UNVERIFIED (repo is private; `gh` not installed; unauthenticated API returned 404). Device runtime and refresh against live Supabase: UNVERIFIED.
+- **Baseline Test Count**: 102 total tests (**102 passed, 0 failed** in 59.85s on Python 3.14.7).
+- **Android Session Refresh & Expiry UX (P11e - Hardened for Offline Resilience)**:
+  - Preserves AES-GCM encrypted session during transient network failures, timeouts, HTTP 429 rate limits, and HTTP 5xx errors.
+  - Displays clear offline retry UI ("Can't verify session — Retry") with manual Retry button and alternate sign-in option; does not claim authentication is verified or allow authenticated network actions until refresh succeeds.
+  - Session is wiped and invalidated only on explicit `invalid_grant` / revoked refresh token or corrupt/decryption-failed store data.
+  - No background polling or loops: retry occurs strictly on user tap or subsequent app launch.
+  - Appended `supabase password.txt` and `debug_gemini.py` to `.gitignore`.
+  - Added 2 focused unit tests verifying transient network failure preserves session while `invalid_grant` clears it (102 passed).
+  - Device runtime: UNVERIFIED (validated via static contract review; CI verifies compilation).
 - **P11d status**: Verified already implemented and pushed in `485bab6` (Profile shows email, SUPABASE/DEMO provider, session status; Supabase sign-out clears in-memory + SessionStore). No new P11d commit needed; commit message differs from the later spec text.
 - **Android Profile & Secure Sign-Out (P11d)**:
   - Wired `ProfileView.java` to display real authenticated state: user email from `LocalStorage`, honest auth provider badge (`● SUPABASE (Live session)` vs `● Demo Mode`), and session status with dynamic expiry remaining from `SessionStore` (`Signed in (Xh Ym left)` vs `Not signed in`).

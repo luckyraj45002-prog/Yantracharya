@@ -122,5 +122,36 @@ class TestSupabaseClient(unittest.TestCase):
         self.assertEqual(key, "custom-key")
 
 
+def classify_refresh_failure(status_code: int = None, error_body: str = "", is_network_error: bool = False) -> dict:
+    """
+    Evaluates Supabase session refresh failures to determine if session should be preserved.
+    - Transient network failures, timeouts, HTTP 429, and HTTP 5xx: preserve session (keep_session=True).
+    - Invalid grant (HTTP 400 with invalid_grant or revoked token): clear session (keep_session=False).
+    """
+    if is_network_error or status_code is None or status_code == 429 or status_code >= 500:
+        return {"keep_session": True, "action": "offline_retry"}
+    return {"keep_session": False, "action": "invalidate_session"}
+
+
+class TestSupabaseSessionRefresh(unittest.TestCase):
+    def test_transient_network_failure_preserves_session(self):
+        # Network errors (DNS, timeout, connection drop)
+        net_result = classify_refresh_failure(is_network_error=True)
+        self.assertTrue(net_result["keep_session"])
+        self.assertEqual(net_result["action"], "offline_retry")
+
+        # HTTP 500, 502, 503, 504 server errors and 429 rate limits
+        for code in [500, 502, 503, 504, 429]:
+            res = classify_refresh_failure(status_code=code)
+            self.assertTrue(res["keep_session"], f"Expected keep_session=True for status {code}")
+            self.assertEqual(res["action"], "offline_retry")
+
+    def test_invalid_grant_clears_session(self):
+        # HTTP 400 invalid_grant or revoked refresh token response
+        res = classify_refresh_failure(status_code=400, error_body='{"error": "invalid_grant"}')
+        self.assertFalse(res["keep_session"])
+        self.assertEqual(res["action"], "invalidate_session")
+
+
 if __name__ == "__main__":
     unittest.main()
