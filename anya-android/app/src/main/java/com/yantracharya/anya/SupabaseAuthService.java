@@ -124,6 +124,133 @@ public class SupabaseAuthService {
         return false;
     }
 
+    public interface RestoreCallback {
+        void onRestored();
+        void onFailed();
+    }
+
+    /**
+     * P11e: one-shot launch/resume restore. Valid token -> restore. Expired/near-expiry token with a
+     * refresh token -> POST /auth/v1/token?grant_type=refresh_token on a worker thread. Any failure,
+     * missing refresh token, or corrupt store clears the encrypted session. No polling.
+     */
+    public void restoreOrRefresh(Context context, final RestoreCallback callback) {
+        init(context);
+        final Context ctx;
+        synchronized (this) {
+            ctx = appContext;
+        }
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = false;
+                try {
+                    Session stored = (ctx != null)
+                            ? SessionStore.getInstance(ctx).loadSessionIgnoringExpiry() : null;
+                    if (stored != null && stored.accessToken != null && !stored.accessToken.isEmpty()) {
+                        if (stored.expiresInSeconds > 60) {
+                            synchronized (SupabaseAuthService.this) {
+                                currentSession = stored;
+                                isSupabaseAuthenticated = true;
+                            }
+                            ok = true;
+                        } else if (stored.refreshToken != null && !stored.refreshToken.isEmpty()) {
+                            ok = refreshTokens(ctx, stored);
+                        }
+                    }
+                } catch (Exception ignored) {
+                    ok = false;
+                }
+                if (!ok) {
+                    signOut();
+                }
+                postRestore(callback, ok);
+            }
+        });
+    }
+
+    private boolean refreshTokens(Context ctx, Session stored) {
+        HttpURLConnection conn = null;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("refresh_token", stored.refreshToken);
+
+            conn = (HttpURLConnection) new URL(getBaseUrl() + "/auth/v1/token?grant_type=refresh_token").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Accept", "application/json");
+            String anonKey = getAnonKey();
+            if (!anonKey.isEmpty()) {
+                conn.setRequestProperty("apikey", anonKey);
+                conn.setRequestProperty("Authorization", "Bearer " + anonKey);
+            }
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            conn.setDoOutput(true);
+            byte[] input = body.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(input, 0, input.length);
+            }
+
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                return false;
+            }
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line);
+                }
+            }
+            JSONObject json = new JSONObject(sb.toString());
+            String newAccess = json.optString("access_token", "");
+            if (newAccess.isEmpty()) {
+                return false;
+            }
+            String newRefresh = json.optString("refresh_token", "");
+            if (newRefresh.isEmpty()) {
+                newRefresh = stored.refreshToken;
+            }
+            long expires = json.optLong("expires_in", 3600);
+            JSONObject user = json.optJSONObject("user");
+            String userId = (user != null) ? user.optString("id", stored.userId) : stored.userId;
+            String userEmail = (user != null) ? user.optString("email", stored.userEmail) : stored.userEmail;
+
+            Session refreshed = new Session(newAccess, newRefresh, userId, userEmail, expires);
+            // saveSession writes all keys in a single SharedPreferences commit (atomic apply).
+            if (!SessionStore.getInstance(ctx).saveSession(refreshed)) {
+                return false;
+            }
+            synchronized (this) {
+                currentSession = refreshed;
+                isSupabaseAuthenticated = true;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private void postRestore(final RestoreCallback callback, final boolean ok) {
+        if (callback != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (ok) {
+                        callback.onRestored();
+                    } else {
+                        callback.onFailed();
+                    }
+                }
+            });
+        }
+    }
+
     public synchronized void signOut() {
         currentSession = null;
         isSupabaseAuthenticated = false;

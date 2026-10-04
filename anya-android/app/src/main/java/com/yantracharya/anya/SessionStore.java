@@ -167,7 +167,20 @@ public class SessionStore {
         }
     }
 
+    /** Returns a session only if the access token is still valid (30s buffer). Does not wipe on expiry. */
     public synchronized SupabaseAuthService.Session loadSession() {
+        return loadInternal(false);
+    }
+
+    /**
+     * P11e: returns the stored session even if the access token has expired, so the caller can
+     * use the refresh token. Corrupt or legacy data still fails closed (wipe + null).
+     */
+    public synchronized SupabaseAuthService.Session loadSessionIgnoringExpiry() {
+        return loadInternal(true);
+    }
+
+    private SupabaseAuthService.Session loadInternal(boolean ignoreExpiry) {
         if (!prefs.contains(KEY_ENC_ACCESS_TOKEN) || !prefs.contains(KEY_ENC_ACCESS_TOKEN_IV)) {
             return null;
         }
@@ -181,8 +194,7 @@ public class SessionStore {
 
         long expiresAtMs = prefs.getLong(KEY_EXPIRES_AT_MS, 0);
         // Expiry check: if expired or expiring in the next 30 seconds, treat as expired
-        if (expiresAtMs <= System.currentTimeMillis() + 30_000L) {
-            clearSession();
+        if (!ignoreExpiry && expiresAtMs <= System.currentTimeMillis() + 30_000L) {
             return null;
         }
 

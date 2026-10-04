@@ -6,10 +6,12 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.Locale;
@@ -138,13 +140,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void onSplashFinished() {
                         if ("SUPABASE".equalsIgnoreCase(storage.getAuthProvider())) {
-                            boolean restored = SupabaseAuthService.getInstance().restoreSession(MainActivity.this);
-                            if (restored) {
-                                showScreen(SCREEN_DASHBOARD);
-                            } else {
-                                storage.setLoggedIn(false);
-                                showScreen(SCREEN_LOGIN);
-                            }
+                            runSessionRestore(SCREEN_DASHBOARD);
                         } else {
                             if (storage.isLoggedIn()) {
                                 showScreen(SCREEN_DASHBOARD);
@@ -382,19 +378,47 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (currentScreen != SCREEN_SPLASH && currentScreen != SCREEN_LOGIN) {
-            if ("SUPABASE".equalsIgnoreCase(storage.getAuthProvider())) {
-                SupabaseAuthService.Session session = SessionStore.getInstance(this).loadSession();
-                if (session == null) {
-                    SupabaseAuthService.getInstance().signOut();
-                    storage.setLoggedIn(false);
-                    Toast.makeText(this, "Session expired. Please sign in again.", Toast.LENGTH_SHORT).show();
+    /**
+     * P11e: neutral loading state so the UI never claims the user is signed in until the stored
+     * session is validated or refreshed. currentScreen stays SPLASH so onResume does not re-enter.
+     */
+    private void runSessionRestore(final int targetScreen) {
+        currentScreen = SCREEN_SPLASH;
+        screenContainer.removeAllViews();
+        bottomNavBar.setVisibility(View.GONE);
+        TextView loading = new TextView(this);
+        loading.setText("Restoring secure session...");
+        loading.setTextColor(Theme.TEXT_SECONDARY);
+        loading.setTextSize(14f);
+        loading.setGravity(Gravity.CENTER);
+        screenContainer.addView(loading, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        SupabaseAuthService.getInstance().restoreOrRefresh(this, new SupabaseAuthService.RestoreCallback() {
+            @Override
+            public void onRestored() {
+                if (!isFinishing()) showScreen(targetScreen);
+            }
+
+            @Override
+            public void onFailed() {
+                storage.setLoggedIn(false);
+                if (!isFinishing()) {
+                    Toast.makeText(MainActivity.this, "Session expired. Please sign in again.", Toast.LENGTH_SHORT).show();
                     showScreen(SCREEN_LOGIN);
                 }
             }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (currentScreen != SCREEN_SPLASH && currentScreen != SCREEN_LOGIN
+                && "SUPABASE".equalsIgnoreCase(storage.getAuthProvider())
+                && SessionStore.getInstance(this).loadSession() == null) {
+            // Access token expired/near expiry while backgrounded: one-shot refresh, no polling.
+            runSessionRestore(currentScreen);
         }
     }
 
