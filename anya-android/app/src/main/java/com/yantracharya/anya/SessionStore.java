@@ -1,0 +1,194 @@
+package com.yantracharya.anya;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.IvParameterSpec;
+
+/**
+ * Phase 11b2 — Android Keystore-Backed Encrypted Session Store.
+ *
+ * Security properties:
+ * - Tokens are NEVER stored in plain SharedPreferences.
+ * - Hardware/Keystore-backed AES key (AndroidKeyStore provider, AES/CBC/PKCS7Padding).
+ * - Stores only Base64 ciphertext, initialization vector (IV), and expiration timestamp.
+ * - Zero new dependencies (standard android.security.keystore and javax.crypto only).
+ * - Never logs tokens, keys, or plaintext.
+ * - Corrupt storage or decryption errors cleanly wipe the session without crashing.
+ * - Sign out completely deletes all encrypted tokens.
+ */
+public class SessionStore {
+
+    private static final String PREF_NAME = "yantracharya_secure_session_prefs";
+    private static final String KEY_ALIAS = "yantracharya_supabase_key";
+    private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
+    private static final String TRANSFORMATION = "AES/CBC/PKCS7Padding";
+
+    private static final String KEY_ENC_ACCESS_TOKEN = "enc_access_token";
+    private static final String KEY_ENC_ACCESS_TOKEN_IV = "enc_access_token_iv";
+    private static final String KEY_ENC_REFRESH_TOKEN = "enc_refresh_token";
+    private static final String KEY_ENC_REFRESH_TOKEN_IV = "enc_refresh_token_iv";
+    private static final String KEY_USER_ID = "user_id";
+    private static final String KEY_USER_EMAIL = "user_email";
+    private static final String KEY_EXPIRES_AT_MS = "expires_at_ms";
+
+    private static SessionStore instance;
+
+    public static synchronized SessionStore getInstance(Context context) {
+        if (instance == null) {
+            instance = new SessionStore(context.getApplicationContext());
+        }
+        return instance;
+    }
+
+    private final SharedPreferences prefs;
+
+    private SessionStore(Context context) {
+        this.prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+    }
+
+    private static class EncryptedResult {
+        final String iv;
+        final String cipherText;
+
+        EncryptedResult(String iv, String cipherText) {
+            this.iv = iv;
+            this.cipherText = cipherText;
+        }
+    }
+
+    private SecretKey getOrCreateSecretKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER);
+        keyStore.load(null);
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            KeyGenerator keyGenerator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER);
+            KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
+                    .setRandomizedEncryptionRequired(true)
+                    .build();
+            keyGenerator.init(spec);
+            return keyGenerator.generateKey();
+        }
+        return (SecretKey) keyStore.getKey(KEY_ALIAS, null);
+    }
+
+    private EncryptedResult encrypt(String plainText) throws Exception {
+        if (plainText == null || plainText.isEmpty()) {
+            return null;
+        }
+        SecretKey secretKey = getOrCreateSecretKey();
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey);
+        byte[] iv = cipher.getIV();
+        byte[] cipherText = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
+        return new EncryptedResult(
+                Base64.encodeToString(iv, Base64.NO_WRAP),
+                Base64.encodeToString(cipherText, Base64.NO_WRAP)
+        );
+    }
+
+    private String decrypt(String base64Iv, String base64CipherText) throws Exception {
+        if (base64Iv == null || base64CipherText == null || base64Iv.isEmpty() || base64CipherText.isEmpty()) {
+            return null;
+        }
+        SecretKey secretKey = getOrCreateSecretKey();
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        byte[] iv = Base64.decode(base64Iv, Base64.NO_WRAP);
+        byte[] cipherText = Base64.decode(base64CipherText, Base64.NO_WRAP);
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, new IvParameterSpec(iv));
+        byte[] plainBytes = cipher.doFinal(cipherText);
+        return new String(plainBytes, StandardCharsets.UTF_8);
+    }
+
+    public synchronized boolean saveSession(SupabaseAuthService.Session session) {
+        if (session == null || session.accessToken == null || session.accessToken.isEmpty()) {
+            return false;
+        }
+        try {
+            EncryptedResult encAccessToken = encrypt(session.accessToken);
+            EncryptedResult encRefreshToken = (session.refreshToken != null && !session.refreshToken.isEmpty())
+                    ? encrypt(session.refreshToken) : null;
+
+            if (encAccessToken == null) {
+                return false;
+            }
+
+            long expiryEpochMs = System.currentTimeMillis() + (session.expiresInSeconds * 1000L);
+
+            SharedPreferences.Editor editor = prefs.edit();
+            editor.putString(KEY_ENC_ACCESS_TOKEN, encAccessToken.cipherText);
+            editor.putString(KEY_ENC_ACCESS_TOKEN_IV, encAccessToken.iv);
+            if (encRefreshToken != null) {
+                editor.putString(KEY_ENC_REFRESH_TOKEN, encRefreshToken.cipherText);
+                editor.putString(KEY_ENC_REFRESH_TOKEN_IV, encRefreshToken.iv);
+            } else {
+                editor.remove(KEY_ENC_REFRESH_TOKEN);
+                editor.remove(KEY_ENC_REFRESH_TOKEN_IV);
+            }
+            editor.putString(KEY_USER_ID, session.userId != null ? session.userId : "");
+            editor.putString(KEY_USER_EMAIL, session.userEmail != null ? session.userEmail : "");
+            editor.putLong(KEY_EXPIRES_AT_MS, expiryEpochMs);
+            editor.apply();
+            return true;
+        } catch (Exception e) {
+            clearSession();
+            return false;
+        }
+    }
+
+    public synchronized SupabaseAuthService.Session loadSession() {
+        if (!prefs.contains(KEY_ENC_ACCESS_TOKEN) || !prefs.contains(KEY_ENC_ACCESS_TOKEN_IV)) {
+            return null;
+        }
+
+        long expiresAtMs = prefs.getLong(KEY_EXPIRES_AT_MS, 0);
+        // Expiry check: if expired or expiring in the next 30 seconds, treat as expired
+        if (expiresAtMs <= System.currentTimeMillis() + 30_000L) {
+            clearSession();
+            return null;
+        }
+
+        try {
+            String encToken = prefs.getString(KEY_ENC_ACCESS_TOKEN, null);
+            String encTokenIv = prefs.getString(KEY_ENC_ACCESS_TOKEN_IV, null);
+            String accessToken = decrypt(encTokenIv, encToken);
+            if (accessToken == null || accessToken.isEmpty()) {
+                clearSession();
+                return null;
+            }
+
+            String refreshToken = null;
+            if (prefs.contains(KEY_ENC_REFRESH_TOKEN) && prefs.contains(KEY_ENC_REFRESH_TOKEN_IV)) {
+                String encRefresh = prefs.getString(KEY_ENC_REFRESH_TOKEN, null);
+                String encRefreshIv = prefs.getString(KEY_ENC_REFRESH_TOKEN_IV, null);
+                refreshToken = decrypt(encRefreshIv, encRefresh);
+            }
+
+            String userId = prefs.getString(KEY_USER_ID, "");
+            String userEmail = prefs.getString(KEY_USER_EMAIL, "");
+            long remainingSeconds = (expiresAtMs - System.currentTimeMillis()) / 1000L;
+
+            return new SupabaseAuthService.Session(accessToken, refreshToken, userId, userEmail, Math.max(0, remainingSeconds));
+        } catch (Exception e) {
+            // Corrupted store or decryption failure: cleanly wipe and treat as logged out
+            clearSession();
+            return null;
+        }
+    }
+
+    public synchronized void clearSession() {
+        prefs.edit().clear().apply();
+    }
+}

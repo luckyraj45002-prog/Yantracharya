@@ -109,29 +109,30 @@ public class DashboardView extends LinearLayout {
         userTexts.addView(greetingEmail);
         greetingSection.addView(userTexts);
 
-        // Demo Mode Badge
-        LinearLayout demoBadge = new LinearLayout(getContext());
-        demoBadge.setOrientation(VERTICAL);
-        demoBadge.setGravity(Gravity.CENTER_HORIZONTAL);
+        // Auth Provider Badge (SUPABASE vs Demo Mode)
+        boolean isSupabase = "SUPABASE".equalsIgnoreCase(storage.getAuthProvider());
+        LinearLayout authBadge = new LinearLayout(getContext());
+        authBadge.setOrientation(VERTICAL);
+        authBadge.setGravity(Gravity.CENTER_HORIZONTAL);
         int badgePadX = Theme.dpToPx(getContext(), 10);
         int badgePadY = Theme.dpToPx(getContext(), 6);
-        demoBadge.setPadding(badgePadX, badgePadY, badgePadX, badgePadY);
-        demoBadge.setBackground(Theme.createCardDrawable(Color.parseColor("#0C241B"), Theme.STATUS_GREEN, Theme.dpToPx(getContext(), 14), 1));
+        authBadge.setPadding(badgePadX, badgePadY, badgePadX, badgePadY);
+        authBadge.setBackground(Theme.createCardDrawable(Color.parseColor("#0C241B"), Theme.STATUS_GREEN, Theme.dpToPx(getContext(), 14), 1));
 
         TextView badgeTitle = new TextView(getContext());
-        badgeTitle.setText("● Demo Mode");
+        badgeTitle.setText(isSupabase ? "● SUPABASE" : "● Demo Mode");
         badgeTitle.setTextColor(Theme.STATUS_GREEN);
         badgeTitle.setTextSize(11f);
         badgeTitle.setTypeface(Typeface.DEFAULT_BOLD);
 
         TextView badgeSub = new TextView(getContext());
-        badgeSub.setText("Not connected to real");
+        badgeSub.setText(isSupabase ? "Live Session" : "Not connected to real");
         badgeSub.setTextColor(Theme.TEXT_MUTED);
         badgeSub.setTextSize(9f);
 
-        demoBadge.addView(badgeTitle);
-        demoBadge.addView(badgeSub);
-        greetingSection.addView(demoBadge);
+        authBadge.addView(badgeTitle);
+        authBadge.addView(badgeSub);
+        greetingSection.addView(authBadge);
         content.addView(greetingSection);
 
         // 3. Side-by-Side Agent Cards

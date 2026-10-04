@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         storage = new LocalStorage(this);
+        SupabaseAuthService.getInstance().init(this);
 
         // Initialize TextToSpeech engine safely
         try {
@@ -136,10 +137,20 @@ public class MainActivity extends Activity {
                 SplashView splashView = new SplashView(this, new SplashView.OnSplashFinishedListener() {
                     @Override
                     public void onSplashFinished() {
-                        if (storage.isLoggedIn()) {
-                            showScreen(SCREEN_DASHBOARD);
+                        if ("SUPABASE".equalsIgnoreCase(storage.getAuthProvider())) {
+                            boolean restored = SupabaseAuthService.getInstance().restoreSession(MainActivity.this);
+                            if (restored) {
+                                showScreen(SCREEN_DASHBOARD);
+                            } else {
+                                storage.setLoggedIn(false);
+                                showScreen(SCREEN_LOGIN);
+                            }
                         } else {
-                            showScreen(SCREEN_LOGIN);
+                            if (storage.isLoggedIn()) {
+                                showScreen(SCREEN_DASHBOARD);
+                            } else {
+                                showScreen(SCREEN_LOGIN);
+                            }
                         }
                     }
                 });
@@ -272,6 +283,7 @@ public class MainActivity extends Activity {
                 ProfileView profileView = new ProfileView(this, storage, new ProfileView.OnProfileActionListener() {
                     @Override
                     public void onSignOut() {
+                        SupabaseAuthService.getInstance().signOut();
                         showScreen(SCREEN_LOGIN);
                     }
                 });

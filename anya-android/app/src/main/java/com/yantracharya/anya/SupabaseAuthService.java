@@ -1,5 +1,6 @@
 package com.yantracharya.anya;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import org.json.JSONObject;
@@ -15,7 +16,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Phase 11b (Part 1) — Supabase Email/Password Auth Service.
+ * Phase 11b & P11b2 — Supabase Email/Password Auth Service with Keystore Persistence.
  *
  * Uses standard library HttpURLConnection against GoTrue REST endpoints:
  *   - Sign Up: POST /auth/v1/signup
@@ -24,7 +25,8 @@ import java.util.concurrent.Executors;
  * Security properties:
  *   - Zero new dependencies.
  *   - Passwords are never stored on disk or logged; only held briefly in memory during the request.
- *   - In Part 1, sessions are kept in-memory; encrypted Keystore persistence is queued for Part 2.
+ *   - P11b2: Sessions are securely encrypted into Android Keystore via SessionStore.
+ *   - Sign-out completely deletes the stored session.
  *   - Callbacks run safely on the Android main UI thread.
  */
 public class SupabaseAuthService {
@@ -83,10 +85,17 @@ public class SupabaseAuthService {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private Context appContext = null;
     private Session currentSession = null;
     private boolean isSupabaseAuthenticated = false;
 
     private SupabaseAuthService() {}
+
+    public synchronized void init(Context context) {
+        if (context != null) {
+            this.appContext = context.getApplicationContext();
+        }
+    }
 
     public synchronized Session getCurrentSession() {
         return currentSession;
@@ -96,9 +105,33 @@ public class SupabaseAuthService {
         return isSupabaseAuthenticated && currentSession != null;
     }
 
+    public synchronized boolean restoreSession(Context context) {
+        if (context != null) {
+            init(context);
+        }
+        if (appContext == null) {
+            return false;
+        }
+        try {
+            Session session = SessionStore.getInstance(appContext).loadSession();
+            if (session != null && session.accessToken != null && !session.accessToken.isEmpty()) {
+                this.currentSession = session;
+                this.isSupabaseAuthenticated = true;
+                return true;
+            }
+        } catch (Exception ignored) {}
+        signOut();
+        return false;
+    }
+
     public synchronized void signOut() {
         currentSession = null;
         isSupabaseAuthenticated = false;
+        if (appContext != null) {
+            try {
+                SessionStore.getInstance(appContext).clearSession();
+            } catch (Exception ignored) {}
+        }
     }
 
     public String getBaseUrl() {
@@ -219,6 +252,11 @@ public class SupabaseAuthService {
                         synchronized (SupabaseAuthService.this) {
                             currentSession = session;
                             isSupabaseAuthenticated = true;
+                            if (appContext != null && !token.isEmpty()) {
+                                try {
+                                    SessionStore.getInstance(appContext).saveSession(session);
+                                } catch (Exception ignored) {}
+                            }
                         }
                         postSuccess(callback, session, isSignUp ? "Account created successfully!" : "Signed in successfully!");
                     } else {
