@@ -1,7 +1,9 @@
 package com.yantracharya.anya;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -91,7 +93,18 @@ public class LoginView extends LinearLayout {
         btnGoogle.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                showP11AuthPendingDialog("Google");
+                Context context = getContext();
+                Activity activity = null;
+                while (context instanceof ContextWrapper) {
+                    if (context instanceof Activity) {
+                        activity = (Activity) context;
+                        break;
+                    }
+                    context = ((ContextWrapper) context).getBaseContext();
+                }
+                if (activity != null) {
+                    SupabaseAuthService.getInstance().startGoogleOAuth(activity);
+                }
             }
         });
         content.addView(btnGoogle);
@@ -303,19 +316,6 @@ public class LoginView extends LinearLayout {
         });
     }
 
-    private void showP11AuthPendingDialog(String providerName) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        builder.setTitle(providerName + " Authentication Pending");
-        builder.setMessage(providerName + " authentication with Supabase is queued for Phase 11c configuration.\n\nWould you like to explore the app in Demo Mode now?");
-        builder.setPositiveButton("Continue in Demo Mode", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                proceedInDemoMode();
-            }
-        });
-        builder.setNegativeButton("Cancel", null);
-        builder.show();
-    }
 
     private void proceedInDemoMode() {
         storage.setLoggedIn(true);

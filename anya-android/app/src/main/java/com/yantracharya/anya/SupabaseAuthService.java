@@ -1,8 +1,14 @@
 package com.yantracharya.anya;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
+import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -12,6 +18,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -84,6 +92,10 @@ public class SupabaseAuthService {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private static final String PREF_PKCE = "yantracharya_pkce";
+    private static final String KEY_VERIFIER = "pkce_verifier";
+    private static final String KEY_STATE = "pkce_state";
 
     private Context appContext = null;
     private Session currentSession = null;
@@ -293,9 +305,137 @@ public class SupabaseAuthService {
     public synchronized void signOut() {
         currentSession = null;
         isSupabaseAuthenticated = false;
+        clearPendingPkce();
         if (appContext != null) {
             try {
                 SessionStore.getInstance(appContext).clearSession();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * P11c: Initiates Google OAuth via Supabase browser flow with PKCE (RFC 7636).
+     * Zero external SDKs: launches system browser using standard ACTION_VIEW.
+     */
+    public void startGoogleOAuth(Activity activity) {
+        if (activity == null) return;
+        init(activity);
+        try {
+            SecureRandom random = new SecureRandom();
+            byte[] verifierBytes = new byte[32];
+            random.nextBytes(verifierBytes);
+            String verifier = Base64.encodeToString(verifierBytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            String challenge = Base64.encodeToString(digest, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+
+            byte[] stateBytes = new byte[16];
+            random.nextBytes(stateBytes);
+            String state = Base64.encodeToString(stateBytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+
+            Context ctx = (appContext != null) ? appContext : activity.getApplicationContext();
+            ctx.getSharedPreferences(PREF_PKCE, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_VERIFIER, verifier)
+                    .putString(KEY_STATE, state)
+                    .apply();
+
+            String redirectUri = "yantracharya://auth/callback";
+            String authUrl = getBaseUrl() + "/auth/v1/authorize?provider=google"
+                    + "&redirect_to=" + Uri.encode(redirectUri)
+                    + "&code_challenge=" + Uri.encode(challenge)
+                    + "&code_challenge_method=S256"
+                    + "&state=" + Uri.encode(state);
+
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(activity, "Unable to start Google Sign-In: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * P11c: Handles the deep link redirect from Supabase OAuth (yantracharya://auth/callback).
+     * Validates state (anti-CSRF), retrieves code_verifier, exchanges auth code via POST /auth/v1/token?grant_type=pkce.
+     */
+    public void handleOAuthCallback(Uri uri, final AuthCallback callback) {
+        if (uri == null) {
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "No callback data received.", 0));
+            return;
+        }
+
+        String error = getParam(uri, "error");
+        String errorDesc = getParam(uri, "error_description");
+        if (error != null && !error.isEmpty()) {
+            clearPendingPkce();
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    errorDesc != null && !errorDesc.isEmpty() ? errorDesc : ("Sign in cancelled or failed: " + error), 0));
+            return;
+        }
+
+        Context ctx = appContext;
+        SharedPreferences prefs = (ctx != null)
+                ? ctx.getSharedPreferences(PREF_PKCE, Context.MODE_PRIVATE) : null;
+        String savedState = (prefs != null) ? prefs.getString(KEY_STATE, null) : null;
+        String verifier = (prefs != null) ? prefs.getString(KEY_VERIFIER, null) : null;
+
+        String returnedState = getParam(uri, "state");
+        if (savedState == null || returnedState == null || !savedState.equals(returnedState)) {
+            clearPendingPkce();
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Authentication failed: OAuth state mismatch or expired.", 0));
+            return;
+        }
+
+        String code = getParam(uri, "code");
+        if (code == null || code.trim().isEmpty()) {
+            clearPendingPkce();
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Authentication failed: no authorization code provided.", 0));
+            return;
+        }
+
+        if (verifier == null || verifier.isEmpty()) {
+            clearPendingPkce();
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Authentication failed: missing PKCE code verifier.", 0));
+            return;
+        }
+
+        clearPendingPkce();
+
+        try {
+            JSONObject body = new JSONObject();
+            body.put("auth_code", code.trim());
+            body.put("code_verifier", verifier);
+            executePost("/auth/v1/token?grant_type=pkce", body, callback, false);
+        } catch (Exception e) {
+            postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR,
+                    "Failed to build token exchange request: " + e.getMessage(), 0));
+        }
+    }
+
+    private String getParam(Uri uri, String key) {
+        String val = uri.getQueryParameter(key);
+        if (val != null && !val.isEmpty()) return val;
+        String fragment = uri.getFragment();
+        if (fragment != null && !fragment.isEmpty()) {
+            for (String part : fragment.split("&")) {
+                String[] kv = part.split("=", 2);
+                if (kv.length == 2 && key.equals(kv[0])) {
+                    return Uri.decode(kv[1]);
+                }
+            }
+        }
+        return null;
+    }
+
+    private void clearPendingPkce() {
+        if (appContext != null) {
+            try {
+                appContext.getSharedPreferences(PREF_PKCE, Context.MODE_PRIVATE)
+                        .edit().clear().apply();
             } catch (Exception ignored) {}
         }
     }

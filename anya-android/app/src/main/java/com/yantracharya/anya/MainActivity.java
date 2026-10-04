@@ -2,7 +2,9 @@ package com.yantracharya.anya;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -47,6 +49,7 @@ public class MainActivity extends Activity {
 
     private ChatView activeChatView;
     private SkillsView skillsView;
+    private boolean isSessionRestoring = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -124,8 +127,66 @@ public class MainActivity extends Activity {
 
         setContentView(rootContainer);
 
-        // Launch into Splash screen
-        showScreen(SCREEN_SPLASH);
+        Uri initialData = (getIntent() != null) ? getIntent().getData() : null;
+        if (isOAuthCallback(initialData)) {
+            processOAuthCallback(initialData);
+        } else {
+            // Launch into Splash screen
+            showScreen(SCREEN_SPLASH);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && isOAuthCallback(intent.getData())) {
+            processOAuthCallback(intent.getData());
+        }
+    }
+
+    private boolean isOAuthCallback(Uri uri) {
+        return uri != null
+                && "yantracharya".equalsIgnoreCase(uri.getScheme())
+                && "auth".equalsIgnoreCase(uri.getHost())
+                && "/callback".equalsIgnoreCase(uri.getPath());
+    }
+
+    private void processOAuthCallback(Uri uri) {
+        currentScreen = SCREEN_SPLASH;
+        screenContainer.removeAllViews();
+        bottomNavBar.setVisibility(View.GONE);
+
+        TextView loading = new TextView(this);
+        loading.setText("Completing Google Sign-In...");
+        loading.setTextColor(Theme.TEXT_SECONDARY);
+        loading.setTextSize(14f);
+        loading.setGravity(Gravity.CENTER);
+        screenContainer.addView(loading, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        SupabaseAuthService.getInstance().handleOAuthCallback(uri, new SupabaseAuthService.AuthCallback() {
+            @Override
+            public void onSuccess(SupabaseAuthService.Session session, String message) {
+                storage.setLoggedIn(true);
+                storage.setAuthProvider("SUPABASE");
+                if (session.userEmail != null && !session.userEmail.isEmpty()) {
+                    storage.setUserEmail(session.userEmail);
+                }
+                if (!isFinishing()) {
+                    Toast.makeText(MainActivity.this, "Signed in with Google successfully!", Toast.LENGTH_SHORT).show();
+                    showScreen(SCREEN_DASHBOARD);
+                }
+            }
+
+            @Override
+            public void onError(SupabaseAuthService.AuthError error) {
+                if (!isFinishing()) {
+                    Toast.makeText(MainActivity.this, error.message, Toast.LENGTH_LONG).show();
+                    showScreen(SCREEN_LOGIN);
+                }
+            }
+        });
     }
 
     public void showScreen(int screen) {
@@ -386,6 +447,10 @@ public class MainActivity extends Activity {
      * session is validated or refreshed. currentScreen stays SPLASH so onResume does not re-enter.
      */
     private void runSessionRestore(final int targetScreen) {
+        if (isSessionRestoring) {
+            return;
+        }
+        isSessionRestoring = true;
         currentScreen = SCREEN_SPLASH;
         screenContainer.removeAllViews();
         bottomNavBar.setVisibility(View.GONE);
@@ -400,16 +465,19 @@ public class MainActivity extends Activity {
         SupabaseAuthService.getInstance().restoreOrRefresh(this, new SupabaseAuthService.RestoreCallback() {
             @Override
             public void onRestored() {
+                isSessionRestoring = false;
                 if (!isFinishing()) showScreen(targetScreen);
             }
 
             @Override
             public void onOfflineRetry(String reason) {
+                isSessionRestoring = false;
                 if (!isFinishing()) showOfflineRetryScreen(targetScreen, reason);
             }
 
             @Override
             public void onFailed() {
+                isSessionRestoring = false;
                 storage.setLoggedIn(false);
                 if (!isFinishing()) {
                     Toast.makeText(MainActivity.this, "Session expired. Please sign in again.", Toast.LENGTH_SHORT).show();
@@ -461,13 +529,18 @@ public class MainActivity extends Activity {
         subtitle.setLayoutParams(subParams);
         layout.addView(subtitle);
 
-        Button retryBtn = new Button(this);
+        final Button retryBtn = new Button(this);
         retryBtn.setText("Retry");
         retryBtn.setTextColor(Color.WHITE);
         retryBtn.setBackground(Theme.createCardDrawable(Theme.ACCENT_LUCKY, 0, Theme.dpToPx(this, 12), 0));
         retryBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (isSessionRestoring) {
+                    return;
+                }
+                retryBtn.setEnabled(false);
+                retryBtn.setText("Checking session...");
                 runSessionRestore(targetScreen);
             }
         });

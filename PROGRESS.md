@@ -3,6 +3,17 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 102 total tests (**102 passed, 0 failed** in 59.85s on Python 3.14.7).
+- **Google Sign-In via Supabase Browser OAuth with PKCE (P11c)**:
+  - Deep-link intent filter in `AndroidManifest.xml` (`yantracharya://auth/callback`) with `launchMode="singleTask"`.
+  - Cryptographically secure PKCE verifier (32 bytes random, Base64URL unpadded) and SHA-256 code challenge (`S256`) along with CSRF `state` in `SupabaseAuthService.java`.
+  - Launches system browser via standard `ACTION_VIEW` intent to Supabase `/auth/v1/authorize?provider=google&redirect_to=yantracharya://auth/callback&code_challenge=...&code_challenge_method=S256&state=...` with zero external SDKs.
+  - Deep-link callback handling in `MainActivity.java` (both `onCreate` and `onNewIntent`): validates anti-CSRF state, exchanges auth code at `/auth/v1/token?grant_type=pkce`, persists session into Keystore-backed AES-GCM `SessionStore`, updates user email in `LocalStorage`, and routes to `SCREEN_DASHBOARD`.
+  - Handles errors, user cancellation, and state mismatch gracefully: notifies user via Toast and resets to `SCREEN_LOGIN` without claiming sign-in succeeded.
+  - Wired "Continue with Google" button in `LoginView.java`.
+  - Small fix in `MainActivity.java`: disabled Retry button and guarded session restore (`isSessionRestoring`) to prevent concurrent restore requests.
+  - Maintained email auth, demo mode, and offline-retry behaviors untouched.
+  - Google Client Secret never stored in APK, source, or logs (configured strictly on Supabase dashboard).
+  - Device runtime: UNVERIFIED (validated via static contract review; CI verifies compilation).
 - **Android Session Refresh & Expiry UX (P11e - Hardened for Offline Resilience)**:
   - Preserves AES-GCM encrypted session during transient network failures, timeouts, HTTP 429 rate limits, and HTTP 5xx errors.
   - Displays clear offline retry UI ("Can't verify session — Retry") with manual Retry button and alternate sign-in option; does not claim authentication is verified or allow authenticated network actions until refresh succeeds.
@@ -85,12 +96,12 @@
 | P11a | Supabase Foundation: Config loading, health check, smoke script, unit tests | DONE |
 | P11b | Android Supabase auth wiring (Part 1: Service + Login UI) | DONE |
 | P11b2 | Android session persistence (Keystore-encrypted AES-GCM) | DONE |
-| P11c | Google OAuth config (user dashboard config needed) | QUEUED |
+| P11c | Google OAuth browser flow with PKCE and deep link | DONE (CI UNVERIFIED) |
 | P11d | Profile and sign-out integration | DONE |
 | P11e | Session refresh and expiry UX | DONE (CI UNVERIFIED) |
 | P11f | CI artifact check + CHANGELOG + GOOGLE_OAUTH_SETUP.md | DONE (CI UNVERIFIED) |
 
 ## Next Up
-- **Phase P11c**: Google OAuth (requires user dashboard configuration in Supabase).
+- **End-to-End Device Verification**: Verify Google OAuth and email auth flows on physical device / emulator. All Phase 11 milestones (P11a–P11f) implemented.
 
 
