@@ -93,10 +93,6 @@ public class SupabaseAuthService {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private static final String PREF_PKCE = "yantracharya_pkce";
-    private static final String KEY_VERIFIER = "pkce_verifier";
-    private static final String KEY_STATE = "pkce_state";
-
     private Context appContext = null;
     private Session currentSession = null;
     private boolean isSupabaseAuthenticated = false;
@@ -335,10 +331,11 @@ public class SupabaseAuthService {
             String state = Base64.encodeToString(stateBytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
 
             Context ctx = (appContext != null) ? appContext : activity.getApplicationContext();
-            ctx.getSharedPreferences(PREF_PKCE, Context.MODE_PRIVATE).edit()
-                    .putString(KEY_VERIFIER, verifier)
-                    .putString(KEY_STATE, state)
-                    .apply();
+            boolean saved = SessionStore.getInstance(ctx).savePendingPkce(state, verifier);
+            if (!saved) {
+                Toast.makeText(activity, "Failed to initialize secure OAuth state.", Toast.LENGTH_SHORT).show();
+                return;
+            }
 
             String redirectUri = "yantracharya://auth/callback";
             String authUrl = getBaseUrl() + "/auth/v1/authorize?provider=google"
@@ -367,22 +364,27 @@ public class SupabaseAuthService {
 
         String error = getParam(uri, "error");
         String errorDesc = getParam(uri, "error_description");
+        Context ctx = appContext;
+        SessionStore store = (ctx != null) ? SessionStore.getInstance(ctx) : null;
+
         if (error != null && !error.isEmpty()) {
-            clearPendingPkce();
+            if (store != null) store.clearPendingPkce();
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
                     errorDesc != null && !errorDesc.isEmpty() ? errorDesc : ("Sign in cancelled or failed: " + error), 0));
             return;
         }
 
-        Context ctx = appContext;
-        SharedPreferences prefs = (ctx != null)
-                ? ctx.getSharedPreferences(PREF_PKCE, Context.MODE_PRIVATE) : null;
-        String savedState = (prefs != null) ? prefs.getString(KEY_STATE, null) : null;
-        String verifier = (prefs != null) ? prefs.getString(KEY_VERIFIER, null) : null;
+        SessionStore.PendingPkce pending = (store != null) ? store.loadPendingPkce() : null;
+        if (pending == null) {
+            if (store != null) store.clearPendingPkce();
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Authentication failed: missing or expired OAuth state.", 0));
+            return;
+        }
 
         String returnedState = getParam(uri, "state");
-        if (savedState == null || returnedState == null || !savedState.equals(returnedState)) {
-            clearPendingPkce();
+        if (returnedState == null || !pending.state.equals(returnedState)) {
+            if (store != null) store.clearPendingPkce();
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
                     "Authentication failed: OAuth state mismatch or expired.", 0));
             return;
@@ -390,20 +392,14 @@ public class SupabaseAuthService {
 
         String code = getParam(uri, "code");
         if (code == null || code.trim().isEmpty()) {
-            clearPendingPkce();
+            if (store != null) store.clearPendingPkce();
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
                     "Authentication failed: no authorization code provided.", 0));
             return;
         }
 
-        if (verifier == null || verifier.isEmpty()) {
-            clearPendingPkce();
-            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Authentication failed: missing PKCE code verifier.", 0));
-            return;
-        }
-
-        clearPendingPkce();
+        String verifier = pending.codeVerifier;
+        if (store != null) store.clearPendingPkce();
 
         try {
             JSONObject body = new JSONObject();
@@ -414,6 +410,19 @@ public class SupabaseAuthService {
             postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR,
                     "Failed to build token exchange request: " + e.getMessage(), 0));
         }
+    }
+
+    public boolean hasPendingOAuth() {
+        if (appContext == null) return false;
+        try {
+            return SessionStore.getInstance(appContext).loadPendingPkce() != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public void cancelOAuth() {
+        clearPendingPkce();
     }
 
     private String getParam(Uri uri, String key) {
@@ -431,11 +440,10 @@ public class SupabaseAuthService {
         return null;
     }
 
-    private void clearPendingPkce() {
+    public void clearPendingPkce() {
         if (appContext != null) {
             try {
-                appContext.getSharedPreferences(PREF_PKCE, Context.MODE_PRIVATE)
-                        .edit().clear().apply();
+                SessionStore.getInstance(appContext).clearPendingPkce();
             } catch (Exception ignored) {}
         }
     }

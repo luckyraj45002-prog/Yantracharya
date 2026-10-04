@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.View;
@@ -50,6 +52,10 @@ public class MainActivity extends Activity {
     private ChatView activeChatView;
     private SkillsView skillsView;
     private boolean isSessionRestoring = false;
+    private boolean isProcessingOAuth = false;
+    private final Handler timeoutHandler = new Handler(Looper.getMainLooper());
+    private Runnable oauthTimeoutRunnable = null;
+    private static final long OAUTH_TIMEOUT_MS = 120_000L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -153,6 +159,7 @@ public class MainActivity extends Activity {
     }
 
     private void processOAuthCallback(Uri uri) {
+        isProcessingOAuth = true;
         currentScreen = SCREEN_SPLASH;
         screenContainer.removeAllViews();
         bottomNavBar.setVisibility(View.GONE);
@@ -165,9 +172,32 @@ public class MainActivity extends Activity {
         screenContainer.addView(loading, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        if (oauthTimeoutRunnable != null) {
+            timeoutHandler.removeCallbacks(oauthTimeoutRunnable);
+        }
+        oauthTimeoutRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (isProcessingOAuth) {
+                    isProcessingOAuth = false;
+                    SupabaseAuthService.getInstance().cancelOAuth();
+                    if (!isFinishing()) {
+                        Toast.makeText(MainActivity.this, "Sign-in timed out. Please try again.", Toast.LENGTH_SHORT).show();
+                        showScreen(SCREEN_LOGIN);
+                    }
+                }
+            }
+        };
+        timeoutHandler.postDelayed(oauthTimeoutRunnable, OAUTH_TIMEOUT_MS);
+
         SupabaseAuthService.getInstance().handleOAuthCallback(uri, new SupabaseAuthService.AuthCallback() {
             @Override
             public void onSuccess(SupabaseAuthService.Session session, String message) {
+                if (oauthTimeoutRunnable != null) {
+                    timeoutHandler.removeCallbacks(oauthTimeoutRunnable);
+                    oauthTimeoutRunnable = null;
+                }
+                isProcessingOAuth = false;
                 storage.setLoggedIn(true);
                 storage.setAuthProvider("SUPABASE");
                 if (session.userEmail != null && !session.userEmail.isEmpty()) {
@@ -181,6 +211,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onError(SupabaseAuthService.AuthError error) {
+                if (oauthTimeoutRunnable != null) {
+                    timeoutHandler.removeCallbacks(oauthTimeoutRunnable);
+                    oauthTimeoutRunnable = null;
+                }
+                isProcessingOAuth = false;
                 if (!isFinishing()) {
                     Toast.makeText(MainActivity.this, error.message, Toast.LENGTH_LONG).show();
                     showScreen(SCREEN_LOGIN);
@@ -573,6 +608,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!isProcessingOAuth && SupabaseAuthService.getInstance().hasPendingOAuth()) {
+            SupabaseAuthService.getInstance().cancelOAuth();
+            showScreen(SCREEN_LOGIN);
+            Toast.makeText(this, "Sign-in cancelled", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (currentScreen != SCREEN_SPLASH && currentScreen != SCREEN_LOGIN
                 && "SUPABASE".equalsIgnoreCase(storage.getAuthProvider())
                 && SessionStore.getInstance(this).loadSession() == null) {
@@ -583,6 +624,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (oauthTimeoutRunnable != null) {
+            timeoutHandler.removeCallbacks(oauthTimeoutRunnable);
+            oauthTimeoutRunnable = null;
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();

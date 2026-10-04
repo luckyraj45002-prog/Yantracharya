@@ -48,6 +48,24 @@ public class SessionStore {
     private static final String KEY_USER_EMAIL = "user_email";
     private static final String KEY_EXPIRES_AT_MS = "expires_at_ms";
 
+    private static final String KEY_ENC_PKCE_STATE = "enc_pkce_state";
+    private static final String KEY_ENC_PKCE_STATE_IV = "enc_pkce_state_iv";
+    private static final String KEY_ENC_PKCE_VERIFIER = "enc_pkce_verifier";
+    private static final String KEY_ENC_PKCE_VERIFIER_IV = "enc_pkce_verifier_iv";
+    private static final String KEY_PKCE_EXPIRES_AT_MS = "pkce_expires_at_ms";
+
+    public static class PendingPkce {
+        public final String state;
+        public final String codeVerifier;
+        public final long expiresAtMs;
+
+        public PendingPkce(String state, String codeVerifier, long expiresAtMs) {
+            this.state = state;
+            this.codeVerifier = codeVerifier;
+            this.expiresAtMs = expiresAtMs;
+        }
+    }
+
     private static SessionStore instance;
 
     public static synchronized SessionStore getInstance(Context context) {
@@ -228,5 +246,91 @@ public class SessionStore {
 
     public synchronized void clearSession() {
         prefs.edit().clear().apply();
+    }
+
+    /**
+     * P11c-fix: Persists pending PKCE state and verifier encrypted with Keystore AES-GCM.
+     * Expiry timestamp set to ~10 minutes.
+     */
+    public synchronized boolean savePendingPkce(String state, String codeVerifier) {
+        if (state == null || codeVerifier == null || state.isEmpty() || codeVerifier.isEmpty()) {
+            return false;
+        }
+        try {
+            EncryptedResult encState = encrypt(state);
+            EncryptedResult encVerifier = encrypt(codeVerifier);
+            if (encState == null || encVerifier == null) {
+                return false;
+            }
+            long expiryEpochMs = System.currentTimeMillis() + (10 * 60 * 1000L);
+
+            prefs.edit()
+                    .putString(KEY_ENC_MODE, ENC_MODE_GCM)
+                    .putString(KEY_ENC_PKCE_STATE, encState.cipherText)
+                    .putString(KEY_ENC_PKCE_STATE_IV, encState.iv)
+                    .putString(KEY_ENC_PKCE_VERIFIER, encVerifier.cipherText)
+                    .putString(KEY_ENC_PKCE_VERIFIER_IV, encVerifier.iv)
+                    .putLong(KEY_PKCE_EXPIRES_AT_MS, expiryEpochMs)
+                    .apply();
+            return true;
+        } catch (Exception e) {
+            clearPendingPkce();
+            return false;
+        }
+    }
+
+    /**
+     * P11c-fix: Decrypts and validates pending PKCE data. If expired, corrupted, or tag mismatch,
+     * fails closed by wiping pending PKCE and returning null.
+     */
+    public synchronized PendingPkce loadPendingPkce() {
+        if (!prefs.contains(KEY_ENC_PKCE_STATE) || !prefs.contains(KEY_ENC_PKCE_VERIFIER)) {
+            return null;
+        }
+
+        String encMode = prefs.getString(KEY_ENC_MODE, null);
+        if (!ENC_MODE_GCM.equals(encMode)) {
+            clearPendingPkce();
+            return null;
+        }
+
+        long expiresAtMs = prefs.getLong(KEY_PKCE_EXPIRES_AT_MS, 0);
+        if (expiresAtMs <= System.currentTimeMillis()) {
+            clearPendingPkce();
+            return null;
+        }
+
+        try {
+            String encState = prefs.getString(KEY_ENC_PKCE_STATE, null);
+            String encStateIv = prefs.getString(KEY_ENC_PKCE_STATE_IV, null);
+            String state = decrypt(encStateIv, encState);
+
+            String encVerifier = prefs.getString(KEY_ENC_PKCE_VERIFIER, null);
+            String encVerifierIv = prefs.getString(KEY_ENC_PKCE_VERIFIER_IV, null);
+            String verifier = decrypt(encVerifierIv, encVerifier);
+
+            if (state == null || verifier == null) {
+                clearPendingPkce();
+                return null;
+            }
+
+            return new PendingPkce(state, verifier, expiresAtMs);
+        } catch (Exception e) {
+            clearPendingPkce();
+            return null;
+        }
+    }
+
+    /**
+     * P11c-fix: Clears pending PKCE data on completion, cancellation, mismatch, or expiry.
+     */
+    public synchronized void clearPendingPkce() {
+        prefs.edit()
+                .remove(KEY_ENC_PKCE_STATE)
+                .remove(KEY_ENC_PKCE_STATE_IV)
+                .remove(KEY_ENC_PKCE_VERIFIER)
+                .remove(KEY_ENC_PKCE_VERIFIER_IV)
+                .remove(KEY_PKCE_EXPIRES_AT_MS)
+                .apply();
     }
 }
