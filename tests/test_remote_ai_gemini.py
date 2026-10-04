@@ -66,6 +66,23 @@ class MockGeminiHandler(BaseHTTPRequestHandler):
             body = gemini_envelope("not json")
         elif mode == "bad-schema":
             body = gemini_envelope(json.dumps({"actions": "this should be a list"}))
+        elif mode == "markdown-json":
+            body = gemini_envelope(f"Here is the plan:\n```json\n{VALID_PLAN_JSON}\n```\nHope this helps.")
+        elif mode == "empty-candidates":
+            body = json.dumps({"candidates": []}).encode("utf-8")
+        elif mode == "empty-parts":
+            body = json.dumps({"candidates": [{"content": {"parts": []}, "finishReason": "SAFETY"}]}).encode("utf-8")
+        elif mode == "omitted-request-id":
+            plan_no_id = json.dumps({
+                "actions": [{
+                    "tool_or_capability": "inspect_directory",
+                    "arguments": {"path": "."},
+                    "rationale_summary": "Looking around",
+                    "requires_confirmation": False,
+                }],
+                "is_complete": False,
+            })
+            body = gemini_envelope(plan_no_id)
         else:
             body = gemini_envelope(VALID_PLAN_JSON)
 
@@ -164,6 +181,37 @@ class TestGeminiProvider(unittest.TestCase):
         plan = provider.generate_plan({"task": "test"})
         self.assertTrue(plan.is_complete)  # sentinel fallback plan
         self.assertNotIn("test-key", provider.last_fallback_reason)
+
+    def test_markdown_wrapped_json_response_parses_successfully(self):
+        MockGeminiHandler.mode = "markdown-json"
+        provider = self.make_provider()
+        plan = provider.generate_plan({"task": "test"})
+        self.assertIsInstance(plan, TaskPlan)
+        self.assertFalse(plan.is_complete)
+        self.assertEqual(len(plan.actions), 1)
+        self.assertEqual(plan.actions[0].request_id, "req123")
+
+    def test_empty_candidates_falls_back(self):
+        MockGeminiHandler.mode = "empty-candidates"
+        provider = self.make_provider()
+        plan = provider.generate_plan({"task": "test"})
+        self.assertTrue(plan.is_complete)  # sentinel fallback plan
+        self.assertIn("response was malformed", provider.last_fallback_reason.lower())
+
+    def test_empty_parts_falls_back(self):
+        MockGeminiHandler.mode = "empty-parts"
+        provider = self.make_provider()
+        plan = provider.generate_plan({"task": "test"})
+        self.assertTrue(plan.is_complete)  # sentinel fallback plan
+
+    def test_action_defaults_request_id_if_omitted(self):
+        MockGeminiHandler.mode = "omitted-request-id"
+        provider = self.make_provider()
+        plan = provider.generate_plan({"task": "test"})
+        self.assertIsInstance(plan, TaskPlan)
+        self.assertFalse(plan.is_complete)
+        self.assertEqual(len(plan.actions), 1)
+        self.assertTrue(plan.actions[0].request_id.startswith("req_"))
 
     # -- bounded 429 retries -------------------------------------------------
 

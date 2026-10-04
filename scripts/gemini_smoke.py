@@ -51,7 +51,16 @@ def main(argv=None) -> int:
         help="call the real Gemini API (reads .env / GOOGLE_API_KEY); "
              "default is offline mock only",
     )
+    parser.add_argument(
+        "--debug",
+        "-v",
+        action="store_true",
+        help="enable verbose diagnostic logging (secrets redacted)",
+    )
     args = parser.parse_args(argv)
+
+    if args.debug:
+        os.environ["GEMINI_DEBUG"] = "1"
 
     context = {
         "task_id": 0,

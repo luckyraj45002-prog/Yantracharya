@@ -2,7 +2,13 @@
 
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
-- **Baseline Test Count**: 89 total tests (**89 passed, 0 failed** in 45.93s on Python 3.14.7).
+- **Baseline Test Count**: 93 total tests (**93 passed, 0 failed** in 46.09s on Python 3.14.7).
+- **Gemini Live Fallback & Provider Fix**:
+  - Live Gemini API calls verified working with `gemini-3.8-flash` model endpoint (HTTP 200).
+  - Robust response parsing: added `generationConfig: {"responseMimeType": "application/json"}`, unwrap of markdown code blocks and surrounding text, skipping thought parts, safety block diagnostics, and default `request_id` handling.
+  - Bounded diagnostics implemented (HTTP status, response structure, finishReason, parts count) with guaranteed secret redaction (API keys never logged).
+  - Added `--debug` / `-v` flag to `scripts/gemini_smoke.py`.
+  - Added 4 test cases to `tests/test_remote_ai_gemini.py` covering markdown wrapping, empty candidates, empty parts, and omitted request_id.
 - **Test Isolation & Determinism**:
   - `tests/test_memory.py`: Isolated using a temporary database sandbox and reliable teardown to eliminate SQLite test-run accumulation.
   - `tests/test_scheduler.py`: Made fully deterministic via fixed reference clock injection (eliminating nondeterministic `datetime.now()` dependencies and arbitrary conditional skips), while explicitly validating midnight-rollover boundary behavior and using a temp DB.

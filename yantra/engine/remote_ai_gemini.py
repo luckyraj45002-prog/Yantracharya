@@ -31,10 +31,10 @@ from yantra.engine.ai_provider import MockAIProvider
 from yantra.engine.ai_schema import ActionRequest, TaskPlan
 from yantra.engine.remote_ai import RemoteAIProvider
 
-GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 GEMINI_ENDPOINT = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    "gemini-3.8-flash:generateContent"
+    f"https://generativelanguage.googleapis.com/v1beta/models/"
+    f"{GEMINI_MODEL}:generateContent"
 )
 
 API_KEY_ENV_VAR = "GOOGLE_API_KEY"
@@ -100,23 +100,51 @@ def _extract_gemini_text(resp_data):
     """Extract the model's text payload from a Gemini generateContent response."""
     candidates = resp_data.get("candidates")
     if not isinstance(candidates, list) or not candidates:
+        feedback = resp_data.get("promptFeedback", {})
+        block_reason = feedback.get("blockReason")
+        if block_reason:
+            raise ValueError(f"Gemini prompt blocked by safety filters: {block_reason}")
         raise ValueError("Gemini response contains no candidates.")
     first = candidates[0]
     if not isinstance(first, dict):
         raise ValueError("Gemini candidate is malformed.")
+    finish_reason = first.get("finishReason")
     content = first.get("content")
     if not isinstance(content, dict):
-        raise ValueError("Gemini candidate content is malformed.")
+        raise ValueError(f"Gemini candidate content is malformed (finishReason: {finish_reason}).")
     parts = content.get("parts")
     if not isinstance(parts, list) or not parts:
-        raise ValueError("Gemini response contains no content parts.")
+        raise ValueError(f"Gemini response contains no content parts (finishReason: {finish_reason}).")
     text_chunks = []
     for part in parts:
         if isinstance(part, dict) and isinstance(part.get("text"), str):
+            # Skip internal thought/reasoning parts from thinking-capable models
+            if part.get("thought"):
+                continue
             text_chunks.append(part["text"])
     if not text_chunks:
-        raise ValueError("Gemini response contains no text parts.")
+        raise ValueError(f"Gemini response contains no text parts (finishReason: {finish_reason}).")
     return "".join(text_chunks)
+
+
+def _extract_json_payload(content: str) -> str:
+    """Extract JSON string, safely unwrapping markdown code blocks and external commentary."""
+    text = content.strip()
+    if "```" in text:
+        parts = text.split("```")
+        if len(parts) >= 3:
+            inner = parts[1].strip()
+            if inner.lower().startswith("json"):
+                inner = inner[4:].strip()
+            text = inner
+        else:
+            text = text.replace("```json", "").replace("```JSON", "").replace("```", "").strip()
+
+    first_brace = text.find("{")
+    last_brace = text.rfind("}")
+    if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
+        return text[first_brace:last_brace + 1]
+    return text
 
 
 class GeminiProvider(RemoteAIProvider):
@@ -134,7 +162,7 @@ class GeminiProvider(RemoteAIProvider):
         self,
         api_key=None,
         endpoint=None,
-        model=GEMINI_MODEL,
+        model=None,
         timeout=30,
         max_429_retries=_MAX_429_RETRIES,
         env_file_path=None,
@@ -145,8 +173,11 @@ class GeminiProvider(RemoteAIProvider):
         self.api_key = api_key if api_key is not None else load_gemini_api_key(
             env_file_path=env_file_path, project_root=project_root
         )
-        self.endpoint = endpoint or GEMINI_ENDPOINT
-        self.model = model
+        self.model = model or GEMINI_MODEL
+        self.endpoint = endpoint or (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model}:generateContent"
+        )
         self.timeout = timeout
         self.max_429_retries = max_429_retries
         self.fallback_provider = fallback_provider or MockAIProvider()
@@ -154,6 +185,13 @@ class GeminiProvider(RemoteAIProvider):
         self.last_fallback_reason = None
         # Injectable for tests; kept private so it never shows up in repr/logs.
         self._sleep_fn = sleep_fn
+
+    def _log_debug(self, msg: str):
+        """Bounded diagnostic logging with guaranteed secret redaction."""
+        if os.environ.get("GEMINI_DEBUG", "").strip().lower() in ("1", "true", "yes"):
+            if self.api_key and self.api_key in msg:
+                msg = msg.replace(self.api_key, "[REDACTED]")
+            print(f"[GeminiProvider DEBUG] {msg}", file=sys.stderr)
 
     def __repr__(self):  # keep the key out of any incidental representation
         return "GeminiProvider(model=%r, endpoint=%r)" % (self.model, self.endpoint)
@@ -169,23 +207,20 @@ class GeminiProvider(RemoteAIProvider):
         try:
             return self._request_plan(context)
         except _RetryLimitExceeded as e:
-            if os.environ.get("GEMINI_DEBUG") == "1":
-                print(f"DEBUG: _RetryLimitExceeded", file=sys.stderr)
+            self._log_debug("Retry limit exceeded on 429 rate limiting.")
             return self._fallback(
                 "Gemini rate limit persisted after bounded retries; "
                 "using offline mock provider."
             )
         except ValueError as e:
-            if os.environ.get("GEMINI_DEBUG") == "1":
-                print(f"DEBUG: ValueError: {str(e)[:200]}", file=sys.stderr)
+            self._log_debug(f"Schema/Parsing ValueError: {str(e)[:200]}")
             # Schema/malformed-response failures: reject safely via fallback.
             return self._fallback(
                 "Gemini response was malformed or schema-invalid; "
                 "using offline mock provider."
             )
         except Exception as e:
-            if os.environ.get("GEMINI_DEBUG") == "1":
-                print(f"DEBUG: Exception {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+            self._log_debug(f"Request Exception {type(e).__name__}: {str(e)[:200]}")
             # Network errors, HTTP errors, and anything unexpected.
             return self._fallback(
                 "Gemini request failed; using offline mock provider."
@@ -225,7 +260,10 @@ class GeminiProvider(RemoteAIProvider):
                         {"text": system_prompt + "\n\nTask context:\n" + json.dumps(context)},
                     ],
                 }
-            ]
+            ],
+            "generationConfig": {
+                "responseMimeType": "application/json"
+            }
         }
 
         body = json.dumps(payload).encode("utf-8")
@@ -245,19 +283,37 @@ class GeminiProvider(RemoteAIProvider):
             )
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as response:
-                    resp_data = json.loads(response.read().decode("utf-8"))
+                    status_code = getattr(response, "status", 200)
+                    resp_bytes = response.read()
+                    resp_data = json.loads(resp_bytes.decode("utf-8"))
+                    self._log_debug(
+                        f"HTTP {status_code} received. Keys: {list(resp_data.keys())}. "
+                        f"Candidates: {len(resp_data.get('candidates', []))}."
+                    )
+                    if resp_data.get("candidates"):
+                        cand = resp_data["candidates"][0]
+                        parts = cand.get("content", {}).get("parts", [])
+                        self._log_debug(
+                            f"Candidate finishReason: {cand.get('finishReason')}, "
+                            f"parts count: {len(parts)}."
+                        )
                 break
             except urllib.error.HTTPError as e:
                 if e.code == 429 and attempt < self.max_429_retries:
+                    self._log_debug(f"HTTP 429 received; retry {attempt + 1}/{self.max_429_retries}")
                     # Bounded exponential backoff: 1s, 2s, 4s (max 3 retries).
                     self._sleep_fn(2 ** attempt)
                     attempt += 1
                     continue
-                if os.environ.get("GEMINI_DEBUG") == "1":
-                    body = e.read(400).decode("utf-8", "replace")
+                body_snippet = ""
+                try:
+                    raw_err = e.read(400).decode("utf-8", "replace")
+                    body_snippet = raw_err
                     if self.api_key:
-                        body = body.replace(self.api_key, "[REDACTED]")
-                    print(f"DEBUG: {type(e).__name__} {e.code}: {body[:200]}", file=sys.stderr)
+                        body_snippet = body_snippet.replace(self.api_key, "[REDACTED]")
+                except Exception:
+                    pass
+                self._log_debug(f"HTTPError {e.code}: {body_snippet[:200]}")
                 # Close/exit without echoing response bodies or headers.
                 try:
                     e.close()
@@ -265,8 +321,9 @@ class GeminiProvider(RemoteAIProvider):
                     pass
                 if e.code == 429:
                     raise _RetryLimitExceeded()
-                raise RuntimeError("Gemini HTTP error (code withheld).")
+                raise RuntimeError(f"Gemini HTTP error {e.code}.")
             except (urllib.error.URLError, TimeoutError) as e:
+                self._log_debug(f"Network error: {type(e).__name__} ({str(e)[:150]})")
                 raise RuntimeError(
                     "Network error communicating with Gemini: %s"
                     % type(e).__name__
@@ -277,18 +334,10 @@ class GeminiProvider(RemoteAIProvider):
 
     def _parse_and_validate(self, content: str) -> TaskPlan:
         """Strict validation of the project's structured-plan schema (ai_schema.TaskPlan)."""
-        # remote_ai.py's equivalent validator is a private method of
-        # OpenAICompatibleProvider; the no-existing-file-edits boundary forces
-        # this duplicate instead of a shared module.
-
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.strip("`").strip()
-            if content.lower().startswith("json"):
-                content = content[4:].strip()
+        clean_content = _extract_json_payload(content)
 
         try:
-            data = json.loads(content)
+            data = json.loads(clean_content)
         except json.JSONDecodeError:
             raise ValueError("Provider output is not valid JSON.")
 
@@ -300,17 +349,17 @@ class GeminiProvider(RemoteAIProvider):
             raise ValueError("'actions' field must be a list.")
 
         actions = []
-        for act in raw_actions:
+        for idx, act in enumerate(raw_actions):
             if not isinstance(act, dict):
                 continue
 
-            req_id = str(act.get("request_id", ""))
-            tool = str(act.get("tool_or_capability", ""))
+            req_id = str(act.get("request_id", "")).strip() or f"req_{idx + 1}"
+            tool = str(act.get("tool_or_capability", "")).strip()
             args = act.get("arguments", {})
-            rationale = str(act.get("rationale_summary", ""))
+            rationale = str(act.get("rationale_summary", "")).strip()
             req_conf = bool(act.get("requires_confirmation", True))  # default secure
 
-            if not req_id or not tool or not isinstance(args, dict):
+            if not tool or not isinstance(args, dict):
                 raise ValueError("Malformed action request encountered.")
 
             actions.append(
