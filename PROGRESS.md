@@ -3,6 +3,10 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 100 total tests (**100 passed, 0 failed** in 43.99s on Python 3.14.7).
+- **CI Artifact Check & Docs (P11f)**:
+  - `.github/workflows/android.yml` inspected, no change needed: runs `gradle assembleDebug` in `anya-android` and uploads `anya-debug-apk` from `anya-android/app/build/outputs/apk/debug/*.apk`.
+  - Added `CHANGELOG.md` and `GOOGLE_OAUTH_SETUP.md` (docs only; callback `https://ixsutkqqygodqrqcvprx.supabase.co/auth/v1/callback`, derived from the committed Supabase URL, to be confirmed in the dashboard).
+  - P11c Google OAuth code is NOT implemented; Google login does not work.
 - **Android Session Refresh & Expiry UX (P11e)**:
   - Launch/resume now call `SupabaseAuthService.restoreOrRefresh()` behind a neutral "Restoring secure session..." screen, so the UI never shows signed-in state before validation.
   - Valid token (>60s left) restores; near-expiry/expired token with a refresh token triggers one async `POST /auth/v1/token?grant_type=refresh_token` (refresh token in HTTPS JSON body, existing public key in headers, nothing logged).
@@ -10,7 +14,7 @@
   - Refresh failure, invalid/missing refresh token, or corrupt store clears the encrypted session and routes to Login. Note: this includes transient network errors (per spec), so an offline launch with an expired token logs the user out.
   - `SessionStore.loadSession()` no longer wipes on plain expiry (so the refresh token survives); corrupt/legacy data still fails closed.
   - No polling or background service; resume check is one-shot.
-  - Python tests: see phase report below. Device runtime and refresh against live Supabase: UNVERIFIED (CI compile only).
+  - Python tests after P11e: 100 passed (39.69s). Commit `7344619`, pushed to origin/main. CI: UNVERIFIED (repo is private; `gh` not installed; unauthenticated API returned 404). Device runtime and refresh against live Supabase: UNVERIFIED.
 - **P11d status**: Verified already implemented and pushed in `485bab6` (Profile shows email, SUPABASE/DEMO provider, session status; Supabase sign-out clears in-memory + SessionStore). No new P11d commit needed; commit message differs from the later spec text.
 - **Android Profile & Secure Sign-Out (P11d)**:
   - Wired `ProfileView.java` to display real authenticated state: user email from `LocalStorage`, honest auth provider badge (`● SUPABASE (Live session)` vs `● Demo Mode`), and session status with dynamic expiry remaining from `SessionStore` (`Signed in (Xh Ym left)` vs `Not signed in`).
@@ -88,7 +92,7 @@
 | P11c | Google OAuth config (user dashboard config needed) | QUEUED |
 | P11d | Profile and sign-out integration | DONE |
 | P11e | Session refresh and expiry UX | DONE (CI UNVERIFIED) |
-| P11f | CI artifact check + CHANGELOG + GOOGLE_OAUTH_SETUP.md | QUEUED |
+| P11f | CI artifact check + CHANGELOG + GOOGLE_OAUTH_SETUP.md | DONE (CI UNVERIFIED) |
 
 ## Next Up
 - **Phase P11c**: Google OAuth (requires user dashboard configuration in Supabase).
