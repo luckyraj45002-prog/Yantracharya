@@ -3,11 +3,12 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 102 total tests (**102 passed, 0 failed** in 59.85s on Python 3.14.7).
-- **Google Sign-In via Supabase Browser OAuth with PKCE (P11c & P11c-fix)**:
+- **Google Sign-In via Supabase Browser OAuth with PKCE (P11c, P11c-fix & P11c-fix2)**:
   - Deep-link intent filter in `AndroidManifest.xml` (`yantracharya://auth/callback`) with `launchMode="singleTask"`.
   - Cryptographically secure PKCE verifier (32 bytes random, Base64URL unpadded) and SHA-256 code challenge (`S256`) along with CSRF `state` in `SupabaseAuthService.java`.
-  - Hardened PKCE persistence (P11c-fix): pending `state`, `code_verifier`, and 10-minute expiry are encrypted into Android Keystore via AES-GCM in `SessionStore.java` (no plaintext SharedPreferences), surviving app process death while the browser is open.
-  - Safe cancellation & timeout handling (P11c-fix): returning from the browser without a callback URI detects cancellation, cancels pending PKCE, and resets to `SCREEN_LOGIN` with a neutral "Sign-in cancelled" notification. Added a bounded 2-minute timeout guard on callback processing.
+  - Hardened PKCE persistence: pending `state`, `code_verifier`, `createdAtMs`, and 10-minute expiry are encrypted into Android Keystore via AES-GCM in `SessionStore.java` (no plaintext SharedPreferences), surviving app process death while the browser is open.
+  - Resume-tolerant cancellation (P11c-fix2): `MainActivity.onResume()` does NOT cancel pending OAuth immediately on app resume, allowing users to briefly switch apps while the browser remains active. Only cancels if the 2-minute `OAUTH_TIMEOUT_MS` has elapsed since `startGoogleOAuth()`, showing "Sign-in expired, try again".
+  - State mismatch isolation (P11c-fix2): rejects mismatched/invalid callback with "Sign-in failed, try again" without needlessly destroying pending PKCE state for in-flight legitimate flows.
   - Launches system browser via standard `ACTION_VIEW` intent to Supabase `/auth/v1/authorize?provider=google&redirect_to=yantracharya://auth/callback&code_challenge=...&code_challenge_method=S256&state=...` with zero external SDKs.
   - Deep-link callback handling in `MainActivity.java` (both `onCreate` and `onNewIntent`): validates anti-CSRF state, exchanges auth code at `/auth/v1/token?grant_type=pkce`, persists session into Keystore-backed AES-GCM `SessionStore`, updates user email in `LocalStorage`, and routes to `SCREEN_DASHBOARD`.
   - Handles errors, user cancellation, and state mismatch gracefully: notifies user via Toast and resets to `SCREEN_LOGIN` without claiming sign-in succeeded.

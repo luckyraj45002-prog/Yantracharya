@@ -376,25 +376,23 @@ public class SupabaseAuthService {
 
         SessionStore.PendingPkce pending = (store != null) ? store.loadPendingPkce() : null;
         if (pending == null) {
-            if (store != null) store.clearPendingPkce();
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Authentication failed: missing or expired OAuth state.", 0));
+                    "Sign-in expired, try again", 0));
             return;
         }
 
         String returnedState = getParam(uri, "state");
         if (returnedState == null || !pending.state.equals(returnedState)) {
-            if (store != null) store.clearPendingPkce();
+            // Reject that callback without killing in-flight legitimate flow
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Authentication failed: OAuth state mismatch or expired.", 0));
+                    "Sign-in failed, try again", 0));
             return;
         }
 
         String code = getParam(uri, "code");
         if (code == null || code.trim().isEmpty()) {
-            if (store != null) store.clearPendingPkce();
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Authentication failed: no authorization code provided.", 0));
+                    "Sign-in failed, try again", 0));
             return;
         }
 

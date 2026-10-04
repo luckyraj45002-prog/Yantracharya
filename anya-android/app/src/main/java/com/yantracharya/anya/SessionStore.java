@@ -52,16 +52,19 @@ public class SessionStore {
     private static final String KEY_ENC_PKCE_STATE_IV = "enc_pkce_state_iv";
     private static final String KEY_ENC_PKCE_VERIFIER = "enc_pkce_verifier";
     private static final String KEY_ENC_PKCE_VERIFIER_IV = "enc_pkce_verifier_iv";
+    private static final String KEY_PKCE_CREATED_AT_MS = "pkce_created_at_ms";
     private static final String KEY_PKCE_EXPIRES_AT_MS = "pkce_expires_at_ms";
 
     public static class PendingPkce {
         public final String state;
         public final String codeVerifier;
+        public final long createdAtMs;
         public final long expiresAtMs;
 
-        public PendingPkce(String state, String codeVerifier, long expiresAtMs) {
+        public PendingPkce(String state, String codeVerifier, long createdAtMs, long expiresAtMs) {
             this.state = state;
             this.codeVerifier = codeVerifier;
+            this.createdAtMs = createdAtMs;
             this.expiresAtMs = expiresAtMs;
         }
     }
@@ -262,7 +265,8 @@ public class SessionStore {
             if (encState == null || encVerifier == null) {
                 return false;
             }
-            long expiryEpochMs = System.currentTimeMillis() + (10 * 60 * 1000L);
+            long now = System.currentTimeMillis();
+            long expiryEpochMs = now + (10 * 60 * 1000L);
 
             prefs.edit()
                     .putString(KEY_ENC_MODE, ENC_MODE_GCM)
@@ -270,6 +274,7 @@ public class SessionStore {
                     .putString(KEY_ENC_PKCE_STATE_IV, encState.iv)
                     .putString(KEY_ENC_PKCE_VERIFIER, encVerifier.cipherText)
                     .putString(KEY_ENC_PKCE_VERIFIER_IV, encVerifier.iv)
+                    .putLong(KEY_PKCE_CREATED_AT_MS, now)
                     .putLong(KEY_PKCE_EXPIRES_AT_MS, expiryEpochMs)
                     .apply();
             return true;
@@ -314,7 +319,8 @@ public class SessionStore {
                 return null;
             }
 
-            return new PendingPkce(state, verifier, expiresAtMs);
+            long createdAtMs = prefs.getLong(KEY_PKCE_CREATED_AT_MS, expiresAtMs - (10 * 60 * 1000L));
+            return new PendingPkce(state, verifier, createdAtMs, expiresAtMs);
         } catch (Exception e) {
             clearPendingPkce();
             return null;
@@ -330,6 +336,7 @@ public class SessionStore {
                 .remove(KEY_ENC_PKCE_STATE_IV)
                 .remove(KEY_ENC_PKCE_VERIFIER)
                 .remove(KEY_ENC_PKCE_VERIFIER_IV)
+                .remove(KEY_PKCE_CREATED_AT_MS)
                 .remove(KEY_PKCE_EXPIRES_AT_MS)
                 .apply();
     }

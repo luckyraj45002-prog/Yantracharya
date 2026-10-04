@@ -182,7 +182,7 @@ public class MainActivity extends Activity {
                     isProcessingOAuth = false;
                     SupabaseAuthService.getInstance().cancelOAuth();
                     if (!isFinishing()) {
-                        Toast.makeText(MainActivity.this, "Sign-in timed out. Please try again.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, "Sign-in expired, try again", Toast.LENGTH_SHORT).show();
                         showScreen(SCREEN_LOGIN);
                     }
                 }
@@ -608,11 +608,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!isProcessingOAuth && SupabaseAuthService.getInstance().hasPendingOAuth()) {
-            SupabaseAuthService.getInstance().cancelOAuth();
-            showScreen(SCREEN_LOGIN);
-            Toast.makeText(this, "Sign-in cancelled", Toast.LENGTH_SHORT).show();
-            return;
+        if (!isProcessingOAuth) {
+            SessionStore.PendingPkce pending = SessionStore.getInstance(this).loadPendingPkce();
+            if (pending != null) {
+                long elapsed = System.currentTimeMillis() - pending.createdAtMs;
+                if (elapsed >= OAUTH_TIMEOUT_MS) {
+                    SupabaseAuthService.getInstance().cancelOAuth();
+                    showScreen(SCREEN_LOGIN);
+                    Toast.makeText(this, "Sign-in expired, try again", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
         }
         if (currentScreen != SCREEN_SPLASH && currentScreen != SCREEN_LOGIN
                 && "SUPABASE".equalsIgnoreCase(storage.getAuthProvider())
