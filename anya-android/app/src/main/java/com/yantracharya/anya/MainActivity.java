@@ -383,6 +383,22 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (currentScreen != SCREEN_SPLASH && currentScreen != SCREEN_LOGIN) {
+            if ("SUPABASE".equalsIgnoreCase(storage.getAuthProvider())) {
+                SupabaseAuthService.Session session = SessionStore.getInstance(this).loadSession();
+                if (session == null) {
+                    SupabaseAuthService.getInstance().signOut();
+                    storage.setLoggedIn(false);
+                    Toast.makeText(this, "Session expired. Please sign in again.", Toast.LENGTH_SHORT).show();
+                    showScreen(SCREEN_LOGIN);
+                }
+            }
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (tts != null) {
             tts.stop();

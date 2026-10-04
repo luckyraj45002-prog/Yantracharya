@@ -63,8 +63,21 @@ public class ProfileView extends LinearLayout {
         userCard.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 16), 1));
         userCard.setPadding(Theme.dpToPx(getContext(), 16), Theme.dpToPx(getContext(), 16), Theme.dpToPx(getContext(), 16), Theme.dpToPx(getContext(), 16));
 
+        boolean isSupabase = "SUPABASE".equalsIgnoreCase(storage.getAuthProvider());
+        String email = storage.getUserEmail();
+        String name = storage.getUserName();
+        if (isSupabase && (name == null || name.isEmpty() || "Lucky Raj".equals(name))) {
+            if (email != null && email.contains("@")) {
+                name = email.substring(0, email.indexOf('@'));
+            }
+        }
+        String initials = "LR";
+        if (name != null && !name.isEmpty()) {
+            initials = name.length() >= 2 ? name.substring(0, 2).toUpperCase() : name.toUpperCase();
+        }
+
         TextView avatar = new TextView(getContext());
-        avatar.setText("LR");
+        avatar.setText(initials);
         avatar.setTextColor(Theme.TEXT_PRIMARY);
         avatar.setTextSize(16f);
         avatar.setTypeface(Typeface.DEFAULT_BOLD);
@@ -79,13 +92,13 @@ public class ProfileView extends LinearLayout {
         userTexts.setPadding(Theme.dpToPx(getContext(), 14), 0, 0, 0);
 
         TextView nameTv = new TextView(getContext());
-        nameTv.setText(storage.getUserName());
+        nameTv.setText(name != null && !name.isEmpty() ? name : "User");
         nameTv.setTextColor(Theme.TEXT_PRIMARY);
         nameTv.setTextSize(16f);
         nameTv.setTypeface(Typeface.DEFAULT_BOLD);
 
         TextView emailTv = new TextView(getContext());
-        emailTv.setText(storage.getUserEmail());
+        emailTv.setText(email != null && !email.isEmpty() ? email : "No email linked");
         emailTv.setTextColor(Theme.TEXT_SECONDARY);
         emailTv.setTextSize(12f);
 
@@ -103,9 +116,29 @@ public class ProfileView extends LinearLayout {
         sessParams.topMargin = Theme.dpToPx(getContext(), 16);
         sessionGroup.setLayoutParams(sessParams);
 
-        sessionGroup.addView(createSettingRow("G   Google Account", "Unlinked (P11 Queued)", false));
+        sessionGroup.addView(createSettingRow("G   Google Account", "Unlinked (P11c Queued)", false));
         sessionGroup.addView(createSettingDivider());
-        sessionGroup.addView(createSettingRow("⚡  Supabase Session", "● Demo Mode", true));
+
+        String providerBadge = isSupabase ? "● SUPABASE (Live session)" : "● Demo Mode";
+        sessionGroup.addView(createSettingRow("⚡  Auth Provider", providerBadge, true));
+        sessionGroup.addView(createSettingDivider());
+
+        String sessionStatusText;
+        boolean isStatusActive;
+        if (isSupabase) {
+            SupabaseAuthService.Session session = SessionStore.getInstance(getContext()).loadSession();
+            if (session != null) {
+                sessionStatusText = "Signed in (" + formatRemainingTime(session.expiresInSeconds) + ")";
+                isStatusActive = true;
+            } else {
+                sessionStatusText = "Not signed in";
+                isStatusActive = false;
+            }
+        } else {
+            sessionStatusText = "Signed in (Local demo)";
+            isStatusActive = true;
+        }
+        sessionGroup.addView(createSettingRow("🔒  Session Status", sessionStatusText, isStatusActive));
         content.addView(sessionGroup);
 
         // 3. Device / Connection Status (Area 12 mockup)
@@ -157,7 +190,7 @@ public class ProfileView extends LinearLayout {
         signOutBtn.setFocusable(true);
 
         TextView signText = new TextView(getContext());
-        signText.setText("🚪   Sign Out (Demo Mode)");
+        signText.setText(isSupabase ? "🚪   Sign Out (Supabase)" : "🚪   Sign Out (Demo Mode)");
         signText.setTextColor(Theme.STATUS_RED);
         signText.setTextSize(14f);
         signText.setTypeface(Typeface.DEFAULT_BOLD);
@@ -176,18 +209,45 @@ public class ProfileView extends LinearLayout {
     }
 
     private void confirmSignOut() {
+        boolean isSupabase = "SUPABASE".equalsIgnoreCase(storage.getAuthProvider());
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        builder.setTitle("Sign Out of Demo Mode");
-        builder.setMessage("This will return you to the login screen.");
-        builder.setPositiveButton("Sign Out", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                storage.setLoggedIn(false);
-                if (listener != null) listener.onSignOut();
-            }
-        });
+        if (isSupabase) {
+            builder.setTitle("Sign Out of Supabase");
+            builder.setMessage("This will securely clear your session and return you to the login screen.");
+            builder.setPositiveButton("Sign Out", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    SupabaseAuthService.getInstance().signOut();
+                    storage.setLoggedIn(false);
+                    if (listener != null) listener.onSignOut();
+                }
+            });
+        } else {
+            builder.setTitle("Sign Out of Demo Mode");
+            builder.setMessage("This will return you to the login screen.");
+            builder.setPositiveButton("Sign Out", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    storage.setLoggedIn(false);
+                    if (listener != null) listener.onSignOut();
+                }
+            });
+        }
         builder.setNegativeButton("Cancel", null);
         builder.show();
+    }
+
+    private String formatRemainingTime(long seconds) {
+        if (seconds <= 0) return "expired";
+        long hours = seconds / 3600;
+        long minutes = (seconds % 3600) / 60;
+        if (hours > 0) {
+            return hours + "h " + minutes + "m left";
+        } else if (minutes > 0) {
+            return minutes + "m left";
+        } else {
+            return seconds + "s left";
+        }
     }
 
     private View createSettingRow(String title, String badgeText, boolean isGreen) {

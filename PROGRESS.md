@@ -3,6 +3,12 @@
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
 - **Baseline Test Count**: 100 total tests (**100 passed, 0 failed** in 43.99s on Python 3.14.7).
+- **Android Profile & Secure Sign-Out (P11d)**:
+  - Wired `ProfileView.java` to display real authenticated state: user email from `LocalStorage`, honest auth provider badge (`● SUPABASE (Live session)` vs `● Demo Mode`), and session status with dynamic expiry remaining from `SessionStore` (`Signed in (Xh Ym left)` vs `Not signed in`).
+  - Secure sign-out flow: clicking "Sign Out (Supabase)" invokes `SupabaseAuthService.signOut()` (wiping in-memory tokens and clearing Keystore-backed `SessionStore`), sets `storage.setLoggedIn(false)`, and safely redirects to `LoginView`.
+  - Demo sign-out behavior, dialogs, and labels remain completely untouched.
+  - Added lightweight non-blocking session expiry validation in `MainActivity.onResume()`: foregrounding the app with an expired Supabase session gracefully toasts and resets to `LoginView` without polling or loops.
+  - Device runtime: UNVERIFIED (validated via static contract review; CI verifies compilation).
 - **Android Keystore Session Persistence (P11b2 - Hardened with AES-GCM)**:
   - Upgraded session encryption in `SessionStore.java` to `AES/GCM/NoPadding` with hardware-backed `AndroidKeyStore` AES-256 key (`yantracharya_supabase_gcm_key`).
   - Provider-generated random 12-byte GCM nonce per encryption + 128-bit authentication tag verification (`GCMParameterSpec`).
@@ -71,10 +77,9 @@
 | P11b | Android Supabase auth wiring (Part 1: Service + Login UI) | DONE |
 | P11b2 | Android session persistence (Keystore-encrypted AES-GCM) | DONE |
 | P11c | Google OAuth config (user dashboard config needed) | QUEUED |
-| P11d | Profile and sign-out integration | QUEUED |
+| P11d | Profile and sign-out integration | DONE |
 
 ## Next Up
 - **Phase P11c**: Google OAuth (requires user dashboard configuration in Supabase).
-- **Phase P11d**: Profile and sign-out integration.
 
 
