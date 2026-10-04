@@ -2,7 +2,13 @@
 
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
-- **Baseline Test Count**: 93 total tests (**93 passed, 0 failed** in 46.09s on Python 3.14.7).
+- **Baseline Test Count**: 100 total tests (**100 passed, 0 failed** in 43.99s on Python 3.14.7).
+- **Supabase Foundation (P11a)**:
+  - Added dependency-free `yantra/engine/supabase_client.py` providing safe environment/.env config loading and auth health checking (`/auth/v1/health`).
+  - Resilient URL normalization strips path fragments like `/rest/v1` to reliably query Supabase Auth.
+  - Guaranteed secret protection: anon key is never printed, logged, or exposed in config/diagnostics.
+  - Verified live connectivity via `scripts/supabase_smoke.py --live` with HTTP 200 (`GoTrue v2.197.0`).
+  - Added 7 mocked unit tests in `tests/test_supabase_client.py` (all passing).
 - **Gemini Live Fallback & Provider Fix**:
   - Live Gemini API calls verified working with `gemini-3.8-flash` model endpoint (HTTP 200).
   - Robust response parsing: added `generationConfig: {"responseMimeType": "application/json"}`, unwrap of markdown code blocks and surrounding text, skipping thought parts, safety block diagnostics, and default `request_id` handling.
@@ -13,7 +19,7 @@
   - `tests/test_memory.py`: Isolated using a temporary database sandbox and reliable teardown to eliminate SQLite test-run accumulation.
   - `tests/test_scheduler.py`: Made fully deterministic via fixed reference clock injection (eliminating nondeterministic `datetime.now()` dependencies and arbitrary conditional skips), while explicitly validating midnight-rollover boundary behavior and using a temp DB.
 - **What Works**:
-  - Core Python engine, Permission Engine, Phase 4 HMAC protocol, Gemini provider code.
+  - Core Python engine, Permission Engine, Phase 4 HMAC protocol, Gemini provider code, Supabase foundation client.
   - Complete Anya Android App Shell representing all 13 mockup areas:
     1. Splash Screen (`SplashView`)
     2. Google Login with Supabase placeholder & Demo Mode bypass (`LoginView`)
@@ -44,7 +50,11 @@
 | P10a | Android App Shell: Splash, Login Placeholder, Agent Selection, Dashboard, Navigation | DONE |
 | P10b | Android Chat & Voice: Lucky & Anya Chat, Simulated AI Responses, SpeechRecognizer & TTS Flow | DONE |
 | P10c | Android Local Features: To-Do, Scheduled Projects, Skills & Modal, Profile, Reality Statuses | DONE |
-| P11 | Cloud Auth: Supabase & Google OAuth Configuration | QUEUED |
+| P11a | Supabase Foundation: Config loading, health check, smoke script, unit tests | DONE |
+| P11b | Android Supabase auth wiring | QUEUED |
+| P11c | Google OAuth config (user dashboard work needed) | QUEUED |
+| P11d | Profile and sign-out integration | QUEUED |
 
 ## Next Up
-- **Phase P11**: Configure live Supabase and Google OAuth authentication, exchange real session tokens, and pair remote device websockets.
+- **Phase P11b**: Wire Android Supabase auth flow and token persistence.
+
