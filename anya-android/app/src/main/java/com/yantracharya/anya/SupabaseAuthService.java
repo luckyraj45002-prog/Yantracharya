@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.util.Log;
 import android.widget.Toast;
 import org.json.JSONObject;
 
@@ -358,9 +359,22 @@ public class SupabaseAuthService {
      */
     public void handleOAuthCallback(Uri uri, final AuthCallback callback) {
         if (uri == null) {
-            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "No callback data received.", 0));
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "Sign-in failed: no callback data received", 0));
             return;
         }
+
+        // Safe redacted URI structure logging for diagnostics
+        String queryKeys = "none";
+        try {
+            java.util.Set<String> names = uri.getQueryParameterNames();
+            if (names != null) queryKeys = names.toString();
+        } catch (Exception ignored) {}
+        boolean hasFragment = (uri.getFragment() != null && !uri.getFragment().isEmpty());
+        Log.i("SupabaseAuthService", "Incoming OAuth callback URI: scheme=" + uri.getScheme()
+                + ", host=" + uri.getHost()
+                + ", path=" + uri.getPath()
+                + ", queryKeys=" + queryKeys
+                + ", hasFragment=" + hasFragment);
 
         String error = getParam(uri, "error");
         String errorDesc = getParam(uri, "error_description");
@@ -369,45 +383,165 @@ public class SupabaseAuthService {
 
         if (error != null && !error.isEmpty()) {
             if (store != null) store.clearPendingPkce();
+            String reason = (errorDesc != null && !errorDesc.isEmpty()) ? errorDesc : error;
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    errorDesc != null && !errorDesc.isEmpty() ? errorDesc : ("Sign in cancelled or failed: " + error), 0));
+                    "Sign-in failed: " + reason, 0));
             return;
         }
 
         SessionStore.PendingPkce pending = (store != null) ? store.loadPendingPkce() : null;
         if (pending == null) {
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Sign-in expired, try again", 0));
+                    "Sign-in failed: missing or expired pending state", 0));
             return;
         }
 
         String returnedState = getParam(uri, "state");
-        if (returnedState == null || !pending.state.equals(returnedState)) {
-            // Reject that callback without killing in-flight legitimate flow
+        if (returnedState == null || returnedState.trim().isEmpty()) {
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Sign-in failed, try again", 0));
+                    "Sign-in failed: missing state in callback", 0));
+            return;
+        }
+
+        if (!pending.state.equals(returnedState.trim())) {
+            // Reject this specific callback without wiping in-flight pending state
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Sign-in failed: state mismatch", 0));
             return;
         }
 
         String code = getParam(uri, "code");
         if (code == null || code.trim().isEmpty()) {
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
-                    "Sign-in failed, try again", 0));
+                    "Sign-in failed: missing code in callback", 0));
             return;
         }
 
         String verifier = pending.codeVerifier;
+        if (verifier == null || verifier.trim().isEmpty()) {
+            postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS,
+                    "Sign-in failed: missing code_verifier", 0));
+            return;
+        }
+
         if (store != null) store.clearPendingPkce();
 
+        executePkceTokenExchange(code, verifier, callback);
+    }
+
+    private void executePkceTokenExchange(final String code, final String verifier, final AuthCallback callback) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    String baseUrl = getBaseUrl();
+                    URL url = new URL(baseUrl + "/auth/v1/token?grant_type=pkce");
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setRequestProperty("Accept", "application/json");
+
+                    String anonKey = getAnonKey();
+                    if (anonKey != null && !anonKey.isEmpty()) {
+                        conn.setRequestProperty("apikey", anonKey);
+                        conn.setRequestProperty("Authorization", "Bearer " + anonKey);
+                    }
+
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(10000);
+                    conn.setDoOutput(true);
+
+                    JSONObject body = new JSONObject();
+                    body.put("auth_code", code.trim());
+                    body.put("code_verifier", verifier.trim());
+
+                    byte[] input = body.toString().getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(input, 0, input.length);
+                    }
+
+                    int statusCode = conn.getResponseCode();
+                    InputStream is = (statusCode >= 200 && statusCode < 300)
+                            ? conn.getInputStream()
+                            : conn.getErrorStream();
+
+                    StringBuilder responseSb = new StringBuilder();
+                    if (is != null) {
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) {
+                                responseSb.append(line);
+                            }
+                        }
+                    }
+                    String respStr = responseSb.toString();
+
+                    if (statusCode >= 200 && statusCode < 300) {
+                        JSONObject respJson = new JSONObject(respStr);
+                        String token = respJson.optString("access_token", "");
+                        String refresh = respJson.optString("refresh_token", "");
+                        long expires = respJson.optLong("expires_in", 3600);
+
+                        JSONObject userObj = respJson.optJSONObject("user");
+                        String userId = (userObj != null) ? userObj.optString("id", "") : respJson.optString("id", "");
+                        String userEmail = (userObj != null) ? userObj.optString("email", "") : respJson.optString("email", "");
+
+                        Session session = new Session(token, refresh, userId, userEmail, expires);
+                        synchronized (SupabaseAuthService.this) {
+                            currentSession = session;
+                            isSupabaseAuthenticated = true;
+                            if (appContext != null && !token.isEmpty()) {
+                                try {
+                                    SessionStore.getInstance(appContext).saveSession(session);
+                                } catch (Exception ignored) {}
+                            }
+                        }
+                        postSuccess(callback, session, "Signed in with Google successfully!");
+                    } else {
+                        String specificReason = parseExchangeError(statusCode, respStr);
+                        postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, specificReason, statusCode));
+                    }
+                } catch (Exception e) {
+                    postError(callback, new AuthError(
+                            AuthErrorType.NETWORK_ERROR,
+                            "exchange network error: " + e.getClass().getSimpleName(),
+                            0
+                    ));
+                } finally {
+                    if (conn != null) {
+                        conn.disconnect();
+                    }
+                }
+            }
+        });
+    }
+
+    private String parseExchangeError(int statusCode, String responseBody) {
+        String detail = "";
         try {
-            JSONObject body = new JSONObject();
-            body.put("auth_code", code.trim());
-            body.put("code_verifier", verifier);
-            executePost("/auth/v1/token?grant_type=pkce", body, callback, false);
-        } catch (Exception e) {
-            postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR,
-                    "Failed to build token exchange request: " + e.getMessage(), 0));
+            if (responseBody != null && !responseBody.trim().isEmpty()) {
+                JSONObject json = new JSONObject(responseBody);
+                String err = json.optString("error", "");
+                String desc = json.optString("error_description", "");
+                String msg = json.optString("msg", json.optString("message", ""));
+
+                if (!err.isEmpty() && !desc.isEmpty()) {
+                    detail = err + " (" + desc + ")";
+                } else if (!err.isEmpty()) {
+                    detail = err;
+                } else if (!desc.isEmpty()) {
+                    detail = desc;
+                } else if (!msg.isEmpty()) {
+                    detail = msg;
+                }
+            }
+        } catch (Exception ignored) {}
+
+        if (detail.isEmpty()) {
+            detail = "HTTP " + statusCode;
         }
+        return "exchange " + statusCode + ": " + detail;
     }
 
     public boolean hasPendingOAuth() {
