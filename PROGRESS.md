@@ -2,7 +2,18 @@
 
 ## Current Verified State
 - **Actual HEAD**: `e9106f5 feat(p10b): implement lucky and anya chat with simulated responses, speech recognizer, and voice flow overlay`
-- **Baseline Test Count**: 102 total tests (**102 passed, 0 failed** in 59.85s on Python 3.14.7).
+- **Baseline Test Count**: 120 total tests (**120 passed, 0 failed** in 41.25s on Python 3.14.7).
+- **Lucky Secure Laptop-Side LAN Service (P12a)**:
+  - Foreground-startable LAN service implemented in `yantra/comm/server.py` (`LuckyLANServer`), re-exported in `yantra/agents/lucky/server.py`.
+  - Reuses existing HMAC-SHA256 authentication (`HMACAuthenticator`), replay/duplicate protection with nonce & timestamp window (`ReplayProtector`), protocol schema validation (`Protocol`), capability authorization (`Dispatcher`), and audit logging (`AuditLogger`).
+  - Default bind address: loopback (`127.0.0.1`), configurable port (defaulting to 8765).
+  - Explicit LAN mode requirement: strictly prohibits binding to `0.0.0.0` (all interfaces) or public IP addresses. Requires explicit `lan_mode=True` with a validated private RFC 1918 IPv4 address before accepting private Wi-Fi connections.
+  - Windows Firewall guidance: Python inbound rule on TCP port 8765 must be restricted to **Private** networks only — NEVER Public.
+  - Shared secret security: read only via established config mechanism (`LUCKY_LAN_SECRET` or `YANTRA_LAN_SECRET` from environment or project `.env`), wrapped in `ProtectedCredential`, never printed or logged, and strictly rejects mock/test/weak secrets in live mode.
+  - Hardened transport: bounded message size (32 KB ceiling), per-socket timeouts (5.0s), bounded connection backlog, responsive accept polling (0.5s), and safe structured error responses without unhandled crashes.
+  - Minimal capabilities: supports only authenticated `HELLO`, `HEARTBEAT` (ping), and safe authenticated `STOP`. Does not add chat, arbitrary commands, device actions, or bypass Planner / Permission Engine.
+  - Added 13 focused unit tests in `tests/test_lucky_lan_server.py` (all loopback, no network exposure during tests).
+  - Phone connection: **UNVERIFIED** (laptop-side service ready; phone connection and pairing deferred to P12b).
 - **Google Sign-In via Supabase Browser OAuth with PKCE (P11c & P11c-fix3)**:
   - Deep-link intent filter in `AndroidManifest.xml` (`yantracharya://auth/callback`) with `launchMode="singleTask"`.
   - Cryptographically secure PKCE verifier (32 bytes random, Base64URL unpadded) and SHA-256 code challenge (`S256`) along with CSRF `state` in `SupabaseAuthService.java`.
@@ -104,8 +115,10 @@
 | P11d | Profile and sign-out integration | DONE |
 | P11e | Session refresh and expiry UX | DONE (CI UNVERIFIED) |
 | P11f | CI artifact check + CHANGELOG + GOOGLE_OAUTH_SETUP.md | DONE (CI UNVERIFIED) |
+| P12a | Lucky Secure LAN Service: Loopback-default, port 8765, HMAC auth, replay protection, STOP handler, bounded message/timeouts, safe secret config | DONE (Phone UNVERIFIED) |
 
 ## Next Up
-- **End-to-End Device Verification**: Verify Google OAuth and email auth flows on physical device / emulator. All Phase 11 milestones (P11a–P11f) implemented.
+- **P12b — Phone Pairing & Discovery**: Implement secure discovery and pairing flow between Anya Android client and Lucky laptop service over private Wi-Fi (phone connection currently UNVERIFIED).
+
 
 
