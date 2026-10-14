@@ -10,3 +10,5 @@ local.properties
 .env
 supabase password.txt
 debug_gemini.py
+OAuth_client_ID.txt
+yantra/*.zip

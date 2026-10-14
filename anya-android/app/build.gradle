@@ -13,10 +13,57 @@ android {
         versionCode 1
         versionName '0.1.0'
 
-        // P11b: Supabase REST auth endpoints (non-secret publishable values)
-        // User can optionally override SUPABASE_ANON_KEY if gateway enforces it:
+        // Phase 3: Supabase REST auth endpoints and publishable client key
+        def supabasePublishableKey = {
+            Properties localProps = new Properties()
+            File localPropsFile = rootProject.file("local.properties")
+            if (localPropsFile.exists()) {
+                localPropsFile.withInputStream { localProps.load(it) }
+            }
+            File parentPropsFile = rootProject.file("../local.properties")
+            if (parentPropsFile.exists()) {
+                parentPropsFile.withInputStream { localProps.load(it) }
+            }
+
+            String key = localProps.getProperty("SUPABASE_PUBLISHABLE_KEY")
+            if (key == null || key.trim().isEmpty()) {
+                key = localProps.getProperty("SUPABASE_ANON_KEY")
+            }
+            if (key == null || key.trim().isEmpty()) {
+                key = System.getenv("SUPABASE_PUBLISHABLE_KEY")
+            }
+            if (key == null || key.trim().isEmpty()) {
+                key = System.getenv("SUPABASE_ANON_KEY")
+            }
+            if (key == null || key.trim().isEmpty()) {
+                if (project.hasProperty("SUPABASE_PUBLISHABLE_KEY")) {
+                    key = project.property("SUPABASE_PUBLISHABLE_KEY") as String
+                } else if (project.hasProperty("SUPABASE_ANON_KEY")) {
+                    key = project.property("SUPABASE_ANON_KEY") as String
+                }
+            }
+            if (key == null || key.trim().isEmpty()) {
+                File envFile = rootProject.file("../.env")
+                if (envFile.exists()) {
+                    envFile.eachLine { line ->
+                        def trimmed = line.trim()
+                        if (!trimmed.startsWith('#') && trimmed.contains('=')) {
+                            def parts = trimmed.split('=', 2)
+                            def varName = parts[0].trim()
+                            def varVal = parts.length > 1 ? parts[1].trim().replaceAll(/^["']|["']$/, '') : ""
+                            if ((varName == "SUPABASE_PUBLISHABLE_KEY" || varName == "SUPABASE_ANON_KEY") && (key == null || key.trim().isEmpty())) {
+                                key = varVal
+                            }
+                        }
+                    }
+                }
+            }
+            return key != null ? key.trim() : ""
+        }()
+
         buildConfigField "String", "SUPABASE_URL", "\"https://ixsutkqqygodqrqcvprx.supabase.co\""
-        buildConfigField "String", "SUPABASE_ANON_KEY", "\"\""
+        buildConfigField "String", "SUPABASE_PUBLISHABLE_KEY", "\"${supabasePublishableKey}\""
+        buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabasePublishableKey}\""
     }
 
     buildFeatures {

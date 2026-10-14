@@ -205,11 +205,11 @@ public class SupabaseAuthService {
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("Accept", "application/json");
-            String anonKey = getAnonKey();
-            if (!anonKey.isEmpty()) {
-                conn.setRequestProperty("apikey", anonKey);
-                conn.setRequestProperty("Authorization", "Bearer " + anonKey);
+            String clientKey = getPublishableKey();
+            if (clientKey.isEmpty()) {
+                return RefreshStatus.TRANSIENT_FAILURE;
             }
+            conn.setRequestProperty("apikey", clientKey);
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             conn.setDoOutput(true);
@@ -316,6 +316,10 @@ public class SupabaseAuthService {
      */
     public void startGoogleOAuth(Activity activity) {
         if (activity == null) return;
+        if (!hasPublishableKey()) {
+            Toast.makeText(activity, "Supabase client API key is not configured.", Toast.LENGTH_LONG).show();
+            return;
+        }
         init(activity);
         try {
             SecureRandom random = new SecureRandom();
@@ -439,11 +443,13 @@ public class SupabaseAuthService {
                     conn.setRequestProperty("Content-Type", "application/json");
                     conn.setRequestProperty("Accept", "application/json");
 
-                    String anonKey = getAnonKey();
-                    if (anonKey != null && !anonKey.isEmpty()) {
-                        conn.setRequestProperty("apikey", anonKey);
-                        conn.setRequestProperty("Authorization", "Bearer " + anonKey);
+                    String clientKey = getPublishableKey();
+                    if (clientKey.isEmpty()) {
+                        postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR,
+                                "Supabase client API key is not configured.", 0));
+                        return;
                     }
+                    conn.setRequestProperty("apikey", clientKey);
 
                     conn.setConnectTimeout(10000);
                     conn.setReadTimeout(10000);
@@ -592,11 +598,27 @@ public class SupabaseAuthService {
         return url;
     }
 
+    public String getPublishableKey() {
+        String key = BuildConfig.SUPABASE_PUBLISHABLE_KEY;
+        if (key == null || key.trim().isEmpty()) {
+            key = BuildConfig.SUPABASE_ANON_KEY;
+        }
+        return key != null ? key.trim() : "";
+    }
+
+    public boolean hasPublishableKey() {
+        return !getPublishableKey().isEmpty();
+    }
+
     public String getAnonKey() {
-        return BuildConfig.SUPABASE_ANON_KEY != null ? BuildConfig.SUPABASE_ANON_KEY.trim() : "";
+        return getPublishableKey();
     }
 
     public void signIn(String email, String password, AuthCallback callback) {
+        if (!hasPublishableKey()) {
+            postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR, "Supabase API key is not configured. Please set SUPABASE_PUBLISHABLE_KEY in local.properties.", 0));
+            return;
+        }
         if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "Please enter both email and password.", 0));
             return;
@@ -613,6 +635,10 @@ public class SupabaseAuthService {
     }
 
     public void signUp(String email, String password, AuthCallback callback) {
+        if (!hasPublishableKey()) {
+            postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR, "Supabase API key is not configured. Please set SUPABASE_PUBLISHABLE_KEY in local.properties.", 0));
+            return;
+        }
         if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
             postError(callback, new AuthError(AuthErrorType.INVALID_CREDENTIALS, "Please enter both email and password.", 0));
             return;
@@ -641,11 +667,13 @@ public class SupabaseAuthService {
                     conn.setRequestProperty("Content-Type", "application/json");
                     conn.setRequestProperty("Accept", "application/json");
 
-                    String anonKey = getAnonKey();
-                    if (anonKey != null && !anonKey.isEmpty()) {
-                        conn.setRequestProperty("apikey", anonKey);
-                        conn.setRequestProperty("Authorization", "Bearer " + anonKey);
+                    String clientKey = getPublishableKey();
+                    if (clientKey.isEmpty()) {
+                        postError(callback, new AuthError(AuthErrorType.UNKNOWN_ERROR,
+                                "Supabase client API key is not configured.", 0));
+                        return;
                     }
+                    conn.setRequestProperty("apikey", clientKey);
 
                     conn.setConnectTimeout(10000);
                     conn.setReadTimeout(10000);
@@ -735,6 +763,9 @@ public class SupabaseAuthService {
             if (combined.contains("invalid login credentials") || combined.contains("invalid grant")) {
                 type = AuthErrorType.INVALID_CREDENTIALS;
                 msg = "Invalid email or password.";
+            } else if (combined.contains("api key") || combined.contains("unauthorized_missing_api_key") || (statusCode == 401 && combined.contains("unauthorized"))) {
+                type = AuthErrorType.INVALID_CREDENTIALS;
+                msg = "Authentication request rejected: missing or invalid API key.";
             } else if (combined.contains("email not confirmed")) {
                 type = AuthErrorType.EMAIL_NOT_CONFIRMED;
                 msg = "Please verify your email address before signing in.";
