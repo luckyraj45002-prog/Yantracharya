@@ -65,6 +65,38 @@ public class DashboardView extends LinearLayout {
         topSpacer.setLayoutParams(new LayoutParams(0, 1, 1.0f));
         topBar.addView(topSpacer);
 
+        // Visible In-App OTA Update Button
+        TextView updateBtn = new TextView(getContext());
+        updateBtn.setText("⚡ Update");
+        updateBtn.setTextColor(Theme.TEXT_SECONDARY);
+        updateBtn.setTextSize(11f);
+        updateBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        int updatePadX = Theme.dpToPx(getContext(), 10);
+        int updatePadY = Theme.dpToPx(getContext(), 6);
+        updateBtn.setPadding(updatePadX, updatePadY, updatePadX, updatePadY);
+        updateBtn.setBackground(Theme.createCardDrawable(Theme.BG_CARD_ELEVATED, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 14), 1));
+        LayoutParams updateParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        updateParams.rightMargin = Theme.dpToPx(getContext(), 10);
+        updateBtn.setLayoutParams(updateParams);
+        updateBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Context ctx = getContext();
+                android.app.Activity activity = null;
+                while (ctx instanceof android.content.ContextWrapper) {
+                    if (ctx instanceof android.app.Activity) {
+                        activity = (android.app.Activity) ctx;
+                        break;
+                    }
+                    ctx = ((android.content.ContextWrapper) ctx).getBaseContext();
+                }
+                if (activity != null) {
+                    AppUpdateService.getInstance().checkForUpdate(activity, true);
+                }
+            }
+        });
+        topBar.addView(updateBtn);
+
         // User Avatar Button
         TextView avatarView = new TextView(getContext());
         avatarView.setText("LR");

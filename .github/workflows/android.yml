@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Check out repository
@@ -27,6 +29,7 @@ jobs:
         working-directory: anya-android
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+          GIT_COMMIT_SHA: ${{ github.sha }}
         run: gradle assembleDebug
 
       - name: Verify non-empty BuildConfig SUPABASE_PUBLISHABLE_KEY
@@ -43,6 +46,23 @@ jobs:
             exit 1
           fi
           echo "Verified: SUPABASE_PUBLISHABLE_KEY is non-empty in BuildConfig.java"
+
+      - name: Publish rolling debug release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "Publishing rolling release for commit ${SHORT_SHA}..."
+          if gh release view latest-debug >/dev/null 2>&1; then
+            gh release edit latest-debug --title "Latest Debug Build (${SHORT_SHA})" --notes "commit:${SHORT_SHA}"
+            gh release upload latest-debug anya-android/app/build/outputs/apk/debug/app-debug.apk#anya-debug.apk --clobber
+          else
+            gh release create latest-debug anya-android/app/build/outputs/apk/debug/app-debug.apk#anya-debug.apk \
+              --title "Latest Debug Build (${SHORT_SHA})" \
+              --notes "commit:${SHORT_SHA}" \
+              --prerelease
+          fi
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4

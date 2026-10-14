@@ -182,8 +182,36 @@ public class LoginView extends LinearLayout {
         footerNote.setTextColor(Theme.TEXT_MUTED);
         footerNote.setTextSize(11f);
         footerNote.setGravity(Gravity.CENTER);
-        footerNote.setPadding(0, Theme.dpToPx(getContext(), 32), 0, Theme.dpToPx(getContext(), 16));
+        footerNote.setPadding(0, Theme.dpToPx(getContext(), 32), 0, Theme.dpToPx(getContext(), 8));
         content.addView(footerNote);
+
+        // Visible In-App OTA Update trigger
+        TextView updateBtn = new TextView(getContext());
+        updateBtn.setText("🔄  Check for Update (" + BuildConfig.GIT_COMMIT_SHA + ")");
+        updateBtn.setTextColor(Theme.ACCENT_LUCKY);
+        updateBtn.setTextSize(12f);
+        updateBtn.setGravity(Gravity.CENTER);
+        updateBtn.setPadding(0, 0, 0, Theme.dpToPx(getContext(), 16));
+        updateBtn.setClickable(true);
+        updateBtn.setFocusable(true);
+        updateBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Context ctx = getContext();
+                Activity activity = null;
+                while (ctx instanceof ContextWrapper) {
+                    if (ctx instanceof Activity) {
+                        activity = (Activity) ctx;
+                        break;
+                    }
+                    ctx = ((ContextWrapper) ctx).getBaseContext();
+                }
+                if (activity != null) {
+                    AppUpdateService.getInstance().checkForUpdate(activity, true);
+                }
+            }
+        });
+        content.addView(updateBtn);
 
         scrollView.addView(content);
         addView(scrollView);

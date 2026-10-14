@@ -10,7 +10,37 @@ android {
         applicationId 'com.yantracharya.anya'
         minSdk 24
         targetSdk 34
-        versionCode 1
+
+        def computeVersionCode = {
+            String runNum = System.getenv("GITHUB_RUN_NUMBER")
+            if (runNum != null && !runNum.trim().isEmpty()) {
+                try {
+                    return 100 + Integer.parseInt(runNum.trim())
+                } catch (Exception ignored) {
+                }
+            }
+            return 1
+        }()
+
+        def resolveGitCommitSha = {
+            String sha = System.getenv("GIT_COMMIT_SHA")
+            if (sha != null && !sha.trim().isEmpty()) {
+                String trimmed = sha.trim()
+                return trimmed.length() >= 7 ? trimmed.substring(0, 7) : trimmed
+            }
+            try {
+                def proc = "git rev-parse --short=7 HEAD".execute([], rootProject.rootDir)
+                proc.waitFor()
+                if (proc.exitValue() == 0) {
+                    def out = proc.text.trim()
+                    if (!out.isEmpty()) return out
+                }
+            } catch (Exception ignored) {
+            }
+            return "unknown"
+        }()
+
+        versionCode computeVersionCode
         versionName '0.1.0'
 
         // Phase 3: Supabase REST auth endpoints and publishable client key
@@ -69,6 +99,8 @@ android {
         buildConfigField "String", "SUPABASE_URL", "\"https://ixsutkqqygodqrqcvprx.supabase.co\""
         buildConfigField "String", "SUPABASE_PUBLISHABLE_KEY", "\"${supabasePublishableKey}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabasePublishableKey}\""
+        buildConfigField "String", "GIT_COMMIT_SHA", "\"${resolveGitCommitSha}\""
+        buildConfigField "String", "GITHUB_REPO", "\"luckyraj45002-prog/Yantracharya\""
     }
 
     buildFeatures {

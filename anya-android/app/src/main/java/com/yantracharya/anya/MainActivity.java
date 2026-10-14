@@ -140,6 +140,16 @@ public class MainActivity extends Activity {
             // Launch into Splash screen
             showScreen(SCREEN_SPLASH);
         }
+
+        // Trigger silent OTA update check on startup (prompts only when newer commit exists)
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    AppUpdateService.getInstance().checkForUpdate(MainActivity.this, false);
+                }
+            }
+        }, 2500);
     }
 
     @Override

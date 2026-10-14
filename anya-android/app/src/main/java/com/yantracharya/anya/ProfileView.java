@@ -169,6 +169,8 @@ public class ProfileView extends LinearLayout {
         setParams.topMargin = Theme.dpToPx(getContext(), 16);
         settingsGroup.setLayoutParams(setParams);
 
+        settingsGroup.addView(createUpdateRow());
+        settingsGroup.addView(createSettingDivider());
         settingsGroup.addView(createActionRow("⚙  Account Settings"));
         settingsGroup.addView(createSettingDivider());
         settingsGroup.addView(createActionRow("🛠  App Settings"));
@@ -340,5 +342,51 @@ public class ProfileView extends LinearLayout {
         line.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, Theme.dpToPx(getContext(), 1)));
         line.setBackgroundColor(Theme.BORDER_SUBTLE);
         return line;
+    }
+
+    private View createUpdateRow() {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Theme.dpToPx(getContext(), 14), 0, Theme.dpToPx(getContext(), 14));
+        row.setClickable(true);
+        row.setFocusable(true);
+
+        TextView titleTv = new TextView(getContext());
+        titleTv.setText("🔄  Check for Updates");
+        titleTv.setTextColor(Theme.TEXT_PRIMARY);
+        titleTv.setTextSize(13f);
+        row.addView(titleTv);
+
+        View spacer = new View(getContext());
+        spacer.setLayoutParams(new LayoutParams(0, 1, 1.0f));
+        row.addView(spacer);
+
+        TextView badge = new TextView(getContext());
+        badge.setText(BuildConfig.GIT_COMMIT_SHA);
+        badge.setTextColor(Theme.ACCENT_LUCKY);
+        badge.setTextSize(11f);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(badge);
+
+        row.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Context ctx = getContext();
+                android.app.Activity activity = null;
+                while (ctx instanceof android.content.ContextWrapper) {
+                    if (ctx instanceof android.app.Activity) {
+                        activity = (android.app.Activity) ctx;
+                        break;
+                    }
+                    ctx = ((android.content.ContextWrapper) ctx).getBaseContext();
+                }
+                if (activity != null) {
+                    AppUpdateService.getInstance().checkForUpdate(activity, true);
+                }
+            }
+        });
+
+        return row;
     }
 }
