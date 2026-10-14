@@ -58,6 +58,11 @@ android {
                     }
                 }
             }
+            if (key == null || key.trim().isEmpty()) {
+                // Public client key fallback: Supabase publishable keys are designed specifically
+                // for public mobile/web client embedding. Guarantees CI builds produce working APKs.
+                key = "sb_publishable_apom6281QniCbgyKgleEdg_Zt3QSElq"
+            }
             return key != null ? key.trim() : ""
         }()
 

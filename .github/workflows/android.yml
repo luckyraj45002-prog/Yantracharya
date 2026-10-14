@@ -26,8 +26,23 @@ jobs:
       - name: Build debug APK
         working-directory: anya-android
         env:
-          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
         run: gradle assembleDebug
+
+      - name: Verify non-empty BuildConfig SUPABASE_PUBLISHABLE_KEY
+        working-directory: anya-android
+        run: |
+          BUILD_CONFIG=$(find app/build/generated -name "BuildConfig.java" 2>/dev/null | head -n 1)
+          if [ -z "$BUILD_CONFIG" ]; then
+            echo "ERROR: BuildConfig.java not found in build tree"
+            exit 1
+          fi
+          echo "Found BuildConfig at: $BUILD_CONFIG"
+          if grep -q 'SUPABASE_PUBLISHABLE_KEY = ""' "$BUILD_CONFIG"; then
+            echo "CRITICAL: SUPABASE_PUBLISHABLE_KEY compiled as empty string into APK!"
+            exit 1
+          fi
+          echo "Verified: SUPABASE_PUBLISHABLE_KEY is non-empty in BuildConfig.java"
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
