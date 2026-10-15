@@ -99,6 +99,7 @@ public class LiveAgentEngine {
         executor.execute(new Runnable() {
             @Override
             public void run() {
+                try {
                     String reply = null;
 
                     // If interacting with Lucky Desktop specifically and LAN is connected, dispatch over HMAC LAN
