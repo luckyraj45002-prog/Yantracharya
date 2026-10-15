@@ -37,6 +37,20 @@ public class MainActivity extends Activity {
     public static final int SCREEN_PROJECTS = 6;
     public static final int SCREEN_SKILLS = 7;
     public static final int SCREEN_PROFILE = 8;
+    public static final int SCREEN_COMPLIANCE = 9;
+
+    public boolean isComplianceGranted() {
+        return getSharedPreferences(ComplianceFlowView.PREF_COMPLIANCE, MODE_PRIVATE)
+                .getBoolean(ComplianceFlowView.KEY_MASTER_CONSENT, false);
+    }
+
+    private void navigatePostAuth() {
+        if (!isComplianceGranted()) {
+            showScreen(SCREEN_COMPLIANCE);
+        } else {
+            showScreen(SCREEN_DASHBOARD);
+        }
+    }
 
     private static final int REQ_AUDIO_PERMISSION = 101;
 
@@ -215,7 +229,7 @@ public class MainActivity extends Activity {
                 }
                 if (!isFinishing()) {
                     Toast.makeText(MainActivity.this, "Signed in with Google successfully!", Toast.LENGTH_SHORT).show();
-                    showScreen(SCREEN_DASHBOARD);
+                    navigatePostAuth();
                 }
             }
 
@@ -249,10 +263,10 @@ public class MainActivity extends Activity {
                     @Override
                     public void onSplashFinished() {
                         if ("SUPABASE".equalsIgnoreCase(storage.getAuthProvider())) {
-                            runSessionRestore(SCREEN_DASHBOARD);
+                            runSessionRestore(isComplianceGranted() ? SCREEN_DASHBOARD : SCREEN_COMPLIANCE);
                         } else {
                             if (storage.isLoggedIn()) {
-                                showScreen(SCREEN_DASHBOARD);
+                                navigatePostAuth();
                             } else {
                                 showScreen(SCREEN_LOGIN);
                             }
@@ -266,7 +280,7 @@ public class MainActivity extends Activity {
                 LoginView loginView = new LoginView(this, storage, new LoginView.OnLoginSuccessListener() {
                     @Override
                     public void onLoginSuccess() {
-                        showScreen(SCREEN_DASHBOARD);
+                        navigatePostAuth();
                     }
                 });
                 screenContainer.addView(loginView);
@@ -391,8 +405,43 @@ public class MainActivity extends Activity {
                         SupabaseAuthService.getInstance().signOut();
                         showScreen(SCREEN_LOGIN);
                     }
+
+                    @Override
+                    public void onOpenComplianceReview(int initialStep) {
+                        bottomNavBar.setVisibility(View.GONE);
+                        ComplianceFlowView reviewView = new ComplianceFlowView(MainActivity.this, true, new ComplianceFlowView.OnComplianceListener() {
+                            @Override
+                            public void onConsentGranted() {
+                                showScreen(SCREEN_PROFILE);
+                            }
+
+                            @Override
+                            public void onDismissReview() {
+                                showScreen(SCREEN_PROFILE);
+                            }
+                        });
+                        reviewView.goToStep(initialStep);
+                        screenContainer.removeAllViews();
+                        screenContainer.addView(reviewView);
+                    }
                 });
                 screenContainer.addView(profileView);
+                break;
+
+            case SCREEN_COMPLIANCE:
+                bottomNavBar.setVisibility(View.GONE);
+                ComplianceFlowView complianceView = new ComplianceFlowView(this, false, new ComplianceFlowView.OnComplianceListener() {
+                    @Override
+                    public void onConsentGranted() {
+                        showScreen(SCREEN_DASHBOARD);
+                    }
+
+                    @Override
+                    public void onDismissReview() {
+                        showScreen(SCREEN_DASHBOARD);
+                    }
+                });
+                screenContainer.addView(complianceView);
                 break;
         }
     }
@@ -464,6 +513,14 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (overlayContainer.getVisibility() == View.VISIBLE) {
             closeOverlay();
+            return;
+        }
+
+        if (currentScreen == SCREEN_COMPLIANCE) {
+            if (isComplianceGranted()) {
+                showScreen(SCREEN_DASHBOARD);
+                return;
+            }
             return;
         }
 

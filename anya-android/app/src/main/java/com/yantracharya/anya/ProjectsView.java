@@ -67,15 +67,30 @@ public class ProjectsView extends LinearLayout {
         spacer.setLayoutParams(new LayoutParams(0, 1, 1.0f));
         header.addView(spacer);
 
+        // Autonomous pre-authorized live badge
+        TextView liveBadge = new TextView(getContext());
+        liveBadge.setText("● AUTONOMOUS PRE-AUTHORIZED");
+        liveBadge.setTextColor(Theme.STATUS_GREEN);
+        liveBadge.setTextSize(10f);
+        liveBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        liveBadge.setBackground(ClayStyle.createClayCard(getContext(), Color.parseColor("#0F2820"), Theme.STATUS_GREEN, Color.BLACK, 10));
+        liveBadge.setPadding(Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4), Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4));
+        LayoutParams badgeParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        badgeParams.rightMargin = Theme.dpToPx(getContext(), 10);
+        liveBadge.setLayoutParams(badgeParams);
+        header.addView(liveBadge);
+
         // Add Project + button
         TextView addBtn = new TextView(getContext());
         addBtn.setText("＋");
-        addBtn.setTextColor(Theme.TEXT_PRIMARY);
+        addBtn.setTextColor(Color.WHITE);
         addBtn.setTextSize(18f);
+        addBtn.setTypeface(Typeface.DEFAULT_BOLD);
         addBtn.setGravity(Gravity.CENTER);
-        int addSize = Theme.dpToPx(getContext(), 32);
+        int addSize = Theme.dpToPx(getContext(), 36);
         addBtn.setLayoutParams(new LayoutParams(addSize, addSize));
-        addBtn.setBackground(Theme.createCardDrawable(Theme.ACCENT_ANYA, Theme.ACCENT_ANYA, addSize / 2f, 0));
+        addBtn.setBackground(ClayStyle.createClayOrb(getContext(), Theme.ACCENT_ANYA, Theme.ACCENT_LUCKY, 36));
+        ClayStyle.applyClaySpringTouch(addBtn);
         addBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -86,14 +101,14 @@ public class ProjectsView extends LinearLayout {
 
         addView(header);
 
-        // Filter chips: All, Demo, Local, Connected
+        // Filter chips: All, Active, Scheduled, Local
         HorizontalScrollView filterScroll = new HorizontalScrollView(getContext());
         filterScroll.setHorizontalScrollBarEnabled(false);
         filterScroll.setPadding(0, 0, 0, Theme.dpToPx(getContext(), 12));
 
         LinearLayout chipsRow = new LinearLayout(getContext());
         chipsRow.setOrientation(HORIZONTAL);
-        String[] filters = {"All", "Demo", "Local", "Connected"};
+        String[] filters = {"All", "Active", "Scheduled", "Local"};
         for (final String f : filters) {
             final TextView chip = new TextView(getContext());
             chip.setText(f);
@@ -108,11 +123,13 @@ public class ProjectsView extends LinearLayout {
             chip.setLayoutParams(chipParams);
 
             boolean active = f.equalsIgnoreCase(currentFilter);
-            chip.setBackground(Theme.createCardDrawable(
-                    active ? Theme.COLOR_BLUE : Theme.BG_CARD,
-                    active ? Theme.COLOR_BLUE : Theme.BORDER_CARD,
-                    Theme.dpToPx(getContext(), 16), 1));
+            if (active) {
+                chip.setBackground(ClayStyle.createClayButton(getContext(), Theme.COLOR_BLUE, Color.parseColor("#1D4ED8"), 16));
+            } else {
+                chip.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 16));
+            }
             chip.setTextColor(active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            ClayStyle.applyClaySpringTouch(chip);
 
             chip.setOnClickListener(new OnClickListener() {
                 @Override
@@ -161,7 +178,8 @@ public class ProjectsView extends LinearLayout {
                 LinearLayout card = new LinearLayout(getContext());
                 card.setOrientation(HORIZONTAL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 14), 1));
+                card.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 18));
+                ClayStyle.applyClaySpringTouch(card);
                 card.setPadding(Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14));
                 LayoutParams cardParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
                 cardParams.bottomMargin = Theme.dpToPx(getContext(), 10);

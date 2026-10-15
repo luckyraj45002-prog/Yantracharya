@@ -20,6 +20,7 @@ public class ProfileView extends LinearLayout {
 
     public interface OnProfileActionListener {
         void onSignOut();
+        void onOpenComplianceReview(int initialStep);
     }
 
     private final LocalStorage storage;
@@ -168,6 +169,31 @@ public class ProfileView extends LinearLayout {
         LayoutParams setParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         setParams.topMargin = Theme.dpToPx(getContext(), 16);
         settingsGroup.setLayoutParams(setParams);
+        settingsGroup.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 18));
+
+        settingsGroup.addView(createComplianceRow("📜  Terms & Privacy Policy", "Data Sovereign", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) listener.onOpenComplianceReview(1);
+            }
+        }));
+        settingsGroup.addView(createSettingDivider());
+        settingsGroup.addView(createComplianceRow("🛡️  Security Architecture", "AES-256-GCM", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) listener.onOpenComplianceReview(2);
+            }
+        }));
+        settingsGroup.addView(createSettingDivider());
+        boolean hasConsent = getContext().getSharedPreferences(ComplianceFlowView.PREF_COMPLIANCE, Context.MODE_PRIVATE)
+                .getBoolean(ComplianceFlowView.KEY_MASTER_CONSENT, false);
+        settingsGroup.addView(createComplianceRow("⚡  Autonomous Master Consent", hasConsent ? "● ACTIVE" : "Required", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) listener.onOpenComplianceReview(3);
+            }
+        }));
+        settingsGroup.addView(createSettingDivider());
 
         settingsGroup.addView(createUpdateRow());
         settingsGroup.addView(createSettingDivider());
@@ -187,7 +213,8 @@ public class ProfileView extends LinearLayout {
         LayoutParams signParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         signParams.topMargin = Theme.dpToPx(getContext(), 20);
         signOutBtn.setLayoutParams(signParams);
-        signOutBtn.setBackground(Theme.createCardDrawable(Color.parseColor("#251014"), Theme.STATUS_RED, Theme.dpToPx(getContext(), 12), 1));
+        signOutBtn.setBackground(ClayStyle.createClayButton(getContext(), Color.parseColor("#381119"), Color.parseColor("#1F0A0E"), 16));
+        ClayStyle.applyClaySpringTouch(signOutBtn);
         signOutBtn.setClickable(true);
         signOutBtn.setFocusable(true);
 
@@ -387,6 +414,43 @@ public class ProfileView extends LinearLayout {
             }
         });
 
+        return row;
+    }
+
+    private View createComplianceRow(String title, String badgeText, OnClickListener onClickListener) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Theme.dpToPx(getContext(), 14), 0, Theme.dpToPx(getContext(), 14));
+        row.setClickable(true);
+        row.setFocusable(true);
+        ClayStyle.applyClaySpringTouch(row);
+
+        TextView titleTv = new TextView(getContext());
+        titleTv.setText(title);
+        titleTv.setTextColor(Theme.TEXT_PRIMARY);
+        titleTv.setTextSize(13f);
+        row.addView(titleTv);
+
+        View spacer = new View(getContext());
+        spacer.setLayoutParams(new LayoutParams(0, 1, 1.0f));
+        row.addView(spacer);
+
+        TextView badge = new TextView(getContext());
+        badge.setText(badgeText);
+        badge.setTextColor(Theme.ACCENT_LUCKY);
+        badge.setTextSize(11f);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setPadding(0, 0, Theme.dpToPx(getContext(), 6), 0);
+        row.addView(badge);
+
+        TextView arrow = new TextView(getContext());
+        arrow.setText("›");
+        arrow.setTextColor(Theme.TEXT_MUTED);
+        arrow.setTextSize(18f);
+        row.addView(arrow);
+
+        row.setOnClickListener(onClickListener);
         return row;
     }
 }

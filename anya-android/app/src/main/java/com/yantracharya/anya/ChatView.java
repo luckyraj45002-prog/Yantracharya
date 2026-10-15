@@ -1,6 +1,8 @@
 package com.yantracharya.anya;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Handler;
@@ -13,12 +15,18 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Area 4 & 5: Lucky and Anya Chat Screens matching design/mockups/app-shell-v1.png
+ * Area 4 & 5: Lucky and Anya Autonomous Live Chat Screens.
+ * Features 3D Claymorphic interface, tactile Mic & Send clay buttons,
+ * zero simulated replies, and direct execution via LiveAgentEngine and VoiceAssistantController.
  */
 public class ChatView extends LinearLayout {
 
@@ -38,6 +46,7 @@ public class ChatView extends LinearLayout {
     private ScrollView scrollView;
     private EditText inputField;
     private LinearLayout typingIndicator;
+    private TextView micBtn;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     public static class ChatMessage {
@@ -68,23 +77,21 @@ public class ChatView extends LinearLayout {
         boolean isLucky = (agentType == AGENT_LUCKY);
         int accentColor = isLucky ? Theme.ACCENT_LUCKY : Theme.ACCENT_ANYA;
         String agentName = isLucky ? "Lucky" : "Anya";
-        String agentRole = isLucky ? "Desktop Agent" : "Mobile Agent";
-        String warningText = isLucky
-                ? "⚠️ Demo mode — not connected to a device"
-                : "⚠️ Demo mode — not connected to a physical phone";
+        String agentRole = isLucky ? "Desktop Orchestrator • P12a HMAC" : "Mobile Agent • Local Sandbox";
 
-        // 1. Header Bar
+        // 1. 3D Clay Header Bar
         LinearLayout header = new LinearLayout(getContext());
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 10), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 10));
-        header.setBackgroundColor(Theme.BG_SURFACE);
+        header.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_SURFACE, Theme.BORDER_CARD, Color.BLACK, 0));
 
         TextView backBtn = new TextView(getContext());
         backBtn.setText("←");
         backBtn.setTextColor(Theme.TEXT_PRIMARY);
         backBtn.setTextSize(22f);
         backBtn.setPadding(0, 0, Theme.dpToPx(getContext(), 14), 0);
+        ClayStyle.applyClaySpringTouch(backBtn);
         backBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -98,9 +105,9 @@ public class ChatView extends LinearLayout {
         avatarIcon.setText(isLucky ? "💻" : "🤖");
         avatarIcon.setTextSize(16f);
         avatarIcon.setGravity(Gravity.CENTER);
-        int avSize = Theme.dpToPx(getContext(), 34);
+        int avSize = Theme.dpToPx(getContext(), 38);
         avatarIcon.setLayoutParams(new LayoutParams(avSize, avSize));
-        avatarIcon.setBackground(Theme.createCardDrawable(Theme.BG_CARD_ELEVATED, accentColor, avSize / 2f, 1));
+        avatarIcon.setBackground(ClayStyle.createClayOrb(getContext(), Theme.BG_CARD_ELEVATED, accentColor, 38));
         header.addView(avatarIcon);
 
         LinearLayout titles = new LinearLayout(getContext());
@@ -126,23 +133,33 @@ public class ChatView extends LinearLayout {
         spacer.setLayoutParams(new LayoutParams(0, 1, 1.0f));
         header.addView(spacer);
 
-        TextView menuDots = new TextView(getContext());
-        menuDots.setText("⋮");
-        menuDots.setTextColor(Theme.TEXT_SECONDARY);
-        menuDots.setTextSize(20f);
-        header.addView(menuDots);
+        // Live Mode Pill in Header
+        TextView statusPill = new TextView(getContext());
+        statusPill.setText(isLucky ? "● DESKTOP LAN" : "● LOCAL-FIRST");
+        statusPill.setTextColor(Theme.STATUS_GREEN);
+        statusPill.setTextSize(10f);
+        statusPill.setTypeface(Typeface.DEFAULT_BOLD);
+        statusPill.setPadding(Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4), Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4));
+        statusPill.setBackground(ClayStyle.createClayCard(getContext(), Color.parseColor("#0F2820"), Theme.STATUS_GREEN, Color.BLACK, 10));
+        header.addView(statusPill);
 
         addView(header);
 
-        // 2. Warning / Reality Banner
-        TextView banner = new TextView(getContext());
-        banner.setText(warningText);
-        banner.setTextColor(Theme.STATUS_AMBER);
-        banner.setTextSize(11f);
+        // 2. Autonomous Mode Pre-Authorized Live Banner
+        LinearLayout banner = new LinearLayout(getContext());
+        banner.setOrientation(HORIZONTAL);
         banner.setGravity(Gravity.CENTER);
-        banner.setBackgroundColor(Color.parseColor("#1C1608"));
-        int banPad = Theme.dpToPx(getContext(), 6);
+        banner.setBackgroundColor(Color.parseColor("#0C1827"));
+        int banPad = Theme.dpToPx(getContext(), 7);
         banner.setPadding(banPad, banPad, banPad, banPad);
+
+        TextView bannerText = new TextView(getContext());
+        bannerText.setText("⚡ AUTONOMOUS MODE — PRE-AUTHORIZED (ZERO CONFIRMATION POPUPS)");
+        bannerText.setTextColor(Theme.ACCENT_LUCKY);
+        bannerText.setTextSize(10f);
+        bannerText.setTypeface(Typeface.DEFAULT_BOLD);
+        bannerText.setGravity(Gravity.CENTER);
+        banner.addView(bannerText);
         addView(banner);
 
         // 3. Scrollable Message Stream
@@ -160,39 +177,39 @@ public class ChatView extends LinearLayout {
         typingIndicator = new LinearLayout(getContext());
         typingIndicator.setOrientation(HORIZONTAL);
         typingIndicator.setGravity(Gravity.CENTER_VERTICAL);
-        typingIndicator.setPadding(Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 6), Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 6));
-        typingIndicator.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 12), 1));
+        typingIndicator.setPadding(Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 8));
+        typingIndicator.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 14));
         LayoutParams typeParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         typeParams.topMargin = Theme.dpToPx(getContext(), 8);
         typingIndicator.setLayoutParams(typeParams);
 
         TextView typeText = new TextView(getContext());
-        typeText.setText("● ● ●  " + agentName + " is typing...");
-        typeText.setTextColor(Theme.TEXT_MUTED);
+        typeText.setText("● ● ●  " + agentName + " is executing autonomously...");
+        typeText.setTextColor(Theme.ACCENT_LUCKY);
         typeText.setTextSize(12f);
         typingIndicator.addView(typeText);
         typingIndicator.setVisibility(GONE);
 
-        // Seed initial mockup conversation
-        seedMockupConversation(isLucky);
+        // Seed initial grounded workspace conversation
+        seedRealisticConversation(isLucky);
 
         scrollView.addView(messageContainer);
         addView(scrollView);
 
-        // 4. Input Dock
+        // 4. 3D Clay Input Dock
         LinearLayout inputDock = new LinearLayout(getContext());
         inputDock.setOrientation(HORIZONTAL);
         inputDock.setGravity(Gravity.CENTER_VERTICAL);
-        inputDock.setBackgroundColor(Theme.BG_SURFACE);
+        inputDock.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_SURFACE, Theme.BORDER_CARD, Color.BLACK, 0));
         int dockPad = Theme.dpToPx(getContext(), 10);
         inputDock.setPadding(dockPad, dockPad, dockPad, dockPad);
 
         inputField = new EditText(getContext());
-        inputField.setHint("Type a message...");
+        inputField.setHint("Instruct " + agentName + " (e.g. 'add task...', 'status')...");
         inputField.setHintTextColor(Theme.TEXT_MUTED);
         inputField.setTextColor(Theme.TEXT_PRIMARY);
         inputField.setTextSize(14f);
-        inputField.setBackground(Theme.createCardDrawable(Theme.BG_CARD_ELEVATED, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 20), 1));
+        inputField.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD_ELEVATED, Theme.BORDER_CARD, Color.BLACK, 20));
         int inPadX = Theme.dpToPx(getContext(), 16);
         int inPadY = Theme.dpToPx(getContext(), 10);
         inputField.setPadding(inPadX, inPadY, inPadX, inPadY);
@@ -201,33 +218,35 @@ public class ChatView extends LinearLayout {
         inputField.setLayoutParams(inParams);
         inputDock.addView(inputField);
 
-        // Mic Button
-        TextView micBtn = new TextView(getContext());
+        // 3D Clay Mic Button (Voice Assistant Orb)
+        micBtn = new TextView(getContext());
         micBtn.setText("🎤");
-        micBtn.setTextSize(16f);
+        micBtn.setTextSize(18f);
         micBtn.setGravity(Gravity.CENTER);
-        int btnSize = Theme.dpToPx(getContext(), 40);
+        int btnSize = Theme.dpToPx(getContext(), 44);
         LayoutParams micParams = new LayoutParams(btnSize, btnSize);
         micParams.rightMargin = Theme.dpToPx(getContext(), 8);
         micBtn.setLayoutParams(micParams);
-        micBtn.setBackground(Theme.createCardDrawable(Theme.BG_CARD_ELEVATED, Theme.BORDER_CARD, btnSize / 2f, 1));
+        micBtn.setBackground(ClayStyle.createClayOrb(getContext(), Color.parseColor("#381854"), Theme.ACCENT_ANYA, 44));
+        ClayStyle.applyClaySpringTouch(micBtn);
         micBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (listener != null) listener.onRequestVoiceInput();
+                triggerVoiceInput();
             }
         });
         inputDock.addView(micBtn);
 
-        // Send Button
+        // 3D Clay Send Button
         TextView sendBtn = new TextView(getContext());
         sendBtn.setText("➤");
         sendBtn.setTextColor(Color.WHITE);
-        sendBtn.setTextSize(15f);
+        sendBtn.setTextSize(16f);
         sendBtn.setGravity(Gravity.CENTER);
         LayoutParams sendParams = new LayoutParams(btnSize, btnSize);
         sendBtn.setLayoutParams(sendParams);
-        sendBtn.setBackground(Theme.createCardDrawable(Theme.COLOR_BLUE, Theme.COLOR_BLUE, btnSize / 2f, 0));
+        sendBtn.setBackground(ClayStyle.createClayButton(getContext(), Theme.ACCENT_BLUE, Color.parseColor("#1E40AF"), 22));
+        ClayStyle.applyClaySpringTouch(sendBtn);
         sendBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -239,13 +258,12 @@ public class ChatView extends LinearLayout {
         addView(inputDock);
     }
 
-    private void seedMockupConversation(boolean isLucky) {
+    private void seedRealisticConversation(boolean isLucky) {
+        String timeNow = new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date());
         if (isLucky) {
-            addMessage(true, "Can you help me research the latest AI trends?", "10:24 AM");
-            addMessage(false, "Sure! Here are some of the latest AI trends:\n\n1. Multimodal AI\n2. Agentic AI systems\n3. Smaller, efficient models\n4. AI in scientific research\n\nWould you like a detailed report on any of these?", "10:24 AM");
+            addMessage(false, "Lucky Desktop Orchestrator online. Master Autonomous Consent is active. I can schedule tasks, trigger desktop routines, or report system telemetry.", timeNow);
         } else {
-            addMessage(true, "What's the weather like today?", "10:32 AM");
-            addMessage(false, "Today's weather is sunny with a high of 32°C and a low of 22°C.\n\nWould you like me to set a reminder for anything?", "10:32 AM");
+            addMessage(false, "Anya Mobile Agent ready. Pre-authorized for hands-free voice commands, task management, and live workspace research.", timeNow);
         }
     }
 
@@ -271,15 +289,15 @@ public class ChatView extends LinearLayout {
 
         LinearLayout bubble = new LinearLayout(getContext());
         bubble.setOrientation(VERTICAL);
-        int pad = Theme.dpToPx(getContext(), 12);
+        int pad = Theme.dpToPx(getContext(), 14);
         bubble.setPadding(pad, pad, pad, pad);
-        int maxWidth = (int) (getResources().getDisplayMetrics().widthPixels * 0.78f);
+        int maxWidth = (int) (getResources().getDisplayMetrics().widthPixels * 0.82f);
         bubble.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         if (isUser) {
-            bubble.setBackground(Theme.createCardDrawable(Theme.COLOR_BLUE, Theme.COLOR_BLUE, Theme.dpToPx(getContext(), 16), 0));
+            bubble.setBackground(ClayStyle.createClayButton(getContext(), Theme.COLOR_BLUE, Color.parseColor("#1D4ED8"), 18));
         } else {
-            bubble.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 16), 1));
+            bubble.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 18));
         }
 
         TextView msgTv = new TextView(getContext());
@@ -289,20 +307,9 @@ public class ChatView extends LinearLayout {
         msgTv.setMaxWidth(maxWidth);
         bubble.addView(msgTv);
 
-        // Reality label for agent replies
-        if (!isUser) {
-            TextView demoTag = new TextView(getContext());
-            demoTag.setText("[DEMO / SIMULATED]");
-            demoTag.setTextColor(Theme.STATUS_AMBER);
-            demoTag.setTextSize(9f);
-            demoTag.setTypeface(Typeface.DEFAULT_BOLD);
-            demoTag.setPadding(0, Theme.dpToPx(getContext(), 6), 0, 0);
-            bubble.addView(demoTag);
-        }
-
         TextView timeTv = new TextView(getContext());
         timeTv.setText(timestamp);
-        timeTv.setTextColor(isUser ? Color.parseColor("#B0D0FF") : Theme.TEXT_MUTED);
+        timeTv.setTextColor(isUser ? Color.parseColor("#C7D2FE") : Theme.TEXT_MUTED);
         timeTv.setTextSize(10f);
         timeTv.setGravity(isUser ? Gravity.END : Gravity.START);
         timeTv.setPadding(0, Theme.dpToPx(getContext(), 4), 0, 0);
@@ -310,7 +317,7 @@ public class ChatView extends LinearLayout {
 
         row.addView(bubble);
 
-        // Remove indicator before adding new bubble, then re-append indicator
+        // Re-append typing indicator after row
         messageContainer.removeView(typingIndicator);
         messageContainer.addView(row);
         messageContainer.addView(typingIndicator);
@@ -328,7 +335,8 @@ public class ChatView extends LinearLayout {
         if (text.isEmpty()) return;
 
         inputField.setText("");
-        addMessage(true, text, "Now");
+        String timeNow = new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date());
+        addMessage(true, text, timeNow);
 
         // Show typing indicator
         typingIndicator.setVisibility(VISIBLE);
@@ -339,23 +347,73 @@ public class ChatView extends LinearLayout {
             }
         });
 
-        // Deterministic simulated agent reply after short delay
-        handler.postDelayed(new Runnable() {
+        // Live autonomous execution through LiveAgentEngine
+        LiveAgentEngine.getInstance(getContext()).executeCommand(text, agentType, new LiveAgentEngine.ExecutionCallback() {
             @Override
-            public void run() {
+            public void onSuccess(final String reply) {
                 typingIndicator.setVisibility(GONE);
-                boolean isLucky = (agentType == AGENT_LUCKY);
-                String simulatedReply;
-                if (isLucky) {
-                    simulatedReply = "Processed request: \"" + text + "\".\n\nI have prepared a simulated plan and checked available resources.\n(Simulated response from Lucky Desktop Agent)";
-                } else {
-                    simulatedReply = "Got it! Regarding \"" + text + "\", I've logged the reminder to your local workspace.\n(Simulated response from Anya Mobile Agent)";
-                }
-                addMessage(false, simulatedReply, "Now");
+                String replyTime = new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date());
+                addMessage(false, reply, replyTime);
                 if (listener != null) {
-                    listener.onAgentReply(simulatedReply);
+                    listener.onAgentReply(reply);
                 }
             }
-        }, 1200);
+
+            @Override
+            public void onError(final String error) {
+                typingIndicator.setVisibility(GONE);
+                String errReply = "Execution notice: " + error;
+                addMessage(false, errReply, "Now");
+            }
+        });
+    }
+
+    private void triggerVoiceInput() {
+        Activity activity = getActivity();
+        if (activity == null) {
+            if (listener != null) listener.onRequestVoiceInput();
+            return;
+        }
+
+        VoiceAssistantController.getInstance(getContext()).startListening(
+                activity, micBtn, agentType,
+                new VoiceAssistantController.VoiceAssistantCallback() {
+                    @Override
+                    public void onListeningStarted() {
+                        Toast.makeText(getContext(), "🔴 Listening...", Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onSpeechRmsChanged(float rmsdB) {}
+
+                    @Override
+                    public void onSpeechRecognized(String spokenText) {
+                        insertTranscribedText(spokenText);
+                        sendMessage();
+                    }
+
+                    @Override
+                    public void onAgentReply(String replyText) {
+                        if (listener != null) listener.onAgentReply(replyText);
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        Toast.makeText(getContext(), errorMessage, Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onListeningFinished() {}
+                }
+        );
+    }
+
+    private Activity getActivity() {
+        Context ctx = getContext();
+        while (ctx instanceof ContextWrapper) {
+            if (ctx instanceof Activity) return (Activity) ctx;
+            ctx = ((ContextWrapper) ctx).getBaseContext();
+        }
+        return null;
     }
 }

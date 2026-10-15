@@ -62,12 +62,14 @@ public class SkillsView extends LinearLayout {
         // Add Skill + button
         TextView addBtn = new TextView(getContext());
         addBtn.setText("＋");
-        addBtn.setTextColor(Theme.TEXT_PRIMARY);
+        addBtn.setTextColor(Color.WHITE);
         addBtn.setTextSize(18f);
+        addBtn.setTypeface(Typeface.DEFAULT_BOLD);
         addBtn.setGravity(Gravity.CENTER);
-        int addSize = Theme.dpToPx(getContext(), 32);
+        int addSize = Theme.dpToPx(getContext(), 36);
         addBtn.setLayoutParams(new LayoutParams(addSize, addSize));
-        addBtn.setBackground(Theme.createCardDrawable(Theme.ACCENT_ANYA, Theme.ACCENT_ANYA, addSize / 2f, 0));
+        addBtn.setBackground(ClayStyle.createClayOrb(getContext(), Theme.ACCENT_ANYA, Theme.ACCENT_LUCKY, 36));
+        ClayStyle.applyClaySpringTouch(addBtn);
         addBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -110,7 +112,8 @@ public class SkillsView extends LinearLayout {
                 LinearLayout card = new LinearLayout(getContext());
                 card.setOrientation(HORIZONTAL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 14), 1));
+                card.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 18));
+                ClayStyle.applyClaySpringTouch(card);
                 card.setPadding(Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14));
                 LayoutParams cardParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
                 cardParams.bottomMargin = Theme.dpToPx(getContext(), 10);
@@ -137,20 +140,22 @@ public class SkillsView extends LinearLayout {
                 card.addView(texts);
 
                 // [Try] button
+                // [Execute Skill] button
                 TextView tryBtn = new TextView(getContext());
-                tryBtn.setText("Try");
-                tryBtn.setTextColor(Theme.TEXT_PRIMARY);
+                tryBtn.setText("Execute");
+                tryBtn.setTextColor(Color.WHITE);
                 tryBtn.setTextSize(12f);
                 tryBtn.setTypeface(Typeface.DEFAULT_BOLD);
                 tryBtn.setGravity(Gravity.CENTER);
                 int padX = Theme.dpToPx(getContext(), 14);
-                int padY = Theme.dpToPx(getContext(), 6);
+                int padY = Theme.dpToPx(getContext(), 8);
                 tryBtn.setPadding(padX, padY, padX, padY);
-                tryBtn.setBackground(Theme.createCardDrawable(Theme.COLOR_BLUE, Theme.COLOR_BLUE, Theme.dpToPx(getContext(), 8), 0));
+                tryBtn.setBackground(ClayStyle.createClayButton(getContext(), Theme.COLOR_BLUE, Color.parseColor("#1D4ED8"), 12));
+                ClayStyle.applyClaySpringTouch(tryBtn);
                 tryBtn.setOnClickListener(new OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        simulateSkillExecution(name, action);
+                        executeSkillLive(name, action);
                     }
                 });
                 card.addView(tryBtn);
@@ -179,12 +184,27 @@ public class SkillsView extends LinearLayout {
         } catch (Exception ignored) {}
     }
 
-    private void simulateSkillExecution(String skillName, String action) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        builder.setTitle("⚡ " + skillName + " [SIMULATED]");
-        builder.setMessage("Pipeline: " + (action.isEmpty() ? "Analyze -> Synthesize -> Report" : action)
-                + "\n\nStatus: DEMO / SIMULATED\nExecution simulated deterministically. No live commands or remote endpoints called.");
-        builder.setPositiveButton("Close", null);
-        builder.show();
+    private void executeSkillLive(final String skillName, final String action) {
+        Toast.makeText(getContext(), "Executing skill \"" + skillName + "\" autonomously...", Toast.LENGTH_SHORT).show();
+        LiveAgentEngine.getInstance(getContext()).executeCommand(
+                "research " + skillName,
+                ChatView.AGENT_ANYA,
+                new LiveAgentEngine.ExecutionCallback() {
+                    @Override
+                    public void onSuccess(String reply) {
+                        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
+                        builder.setTitle("⚡ " + skillName + " (Autonomous Execution)");
+                        builder.setMessage("Pipeline: " + (action.isEmpty() ? "Analyze -> Synthesize -> Report" : action)
+                                + "\n\nResult:\n" + reply);
+                        builder.setPositiveButton("Done", null);
+                        builder.show();
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        Toast.makeText(getContext(), "Skill execution error: " + error, Toast.LENGTH_LONG).show();
+                    }
+                }
+        );
     }
 }

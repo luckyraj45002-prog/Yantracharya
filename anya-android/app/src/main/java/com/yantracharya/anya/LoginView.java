@@ -53,9 +53,9 @@ public class LoginView extends LinearLayout {
         int padY = Theme.dpToPx(getContext(), 48);
         content.setPadding(padX, padY, padX, padY);
 
-        // Logo
-        SplashView.LogoView logo = new SplashView.LogoView(getContext());
-        int logoSize = Theme.dpToPx(getContext(), 90);
+        // Animated 3D Claymorphic Yantra Neural Orb Logo
+        YantraLogoView logo = new YantraLogoView(getContext());
+        int logoSize = Theme.dpToPx(getContext(), 96);
         LayoutParams logoParams = new LayoutParams(logoSize, logoSize);
         logoParams.topMargin = Theme.dpToPx(getContext(), 24);
         logoParams.bottomMargin = Theme.dpToPx(getContext(), 16);
@@ -211,10 +211,12 @@ public class LoginView extends LinearLayout {
                 }
             }
         });
-        content.addView(updateBtn);
+        ClayStyle.applyClaySpringTouch(updateBtn);
 
         scrollView.addView(content);
         addView(scrollView);
+
+        ClayStyle.applyEntranceAnimation(content, 0);
     }
 
     private LinearLayout createButtonContainer(int bgColor, int strokeColor, float radiusPx) {
@@ -224,10 +226,10 @@ public class LoginView extends LinearLayout {
         int padY = Theme.dpToPx(getContext(), 14);
         btn.setPadding(0, padY, 0, padY);
         LayoutParams params = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        params.topMargin = Theme.dpToPx(getContext(), 8);
         btn.setLayoutParams(params);
-        btn.setBackground(Theme.createCardDrawable(bgColor, strokeColor, radiusPx, strokeColor != 0 ? 2 : 0));
-        btn.setClickable(true);
-        btn.setFocusable(true);
+        btn.setBackground(ClayStyle.createClayButton(getContext(), bgColor, ClayStyle.darkenColor(bgColor, 0.22f), 24));
+        ClayStyle.applyClaySpringTouch(btn);
         return btn;
     }
 

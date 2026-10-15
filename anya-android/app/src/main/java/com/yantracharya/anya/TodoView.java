@@ -84,15 +84,15 @@ public class TodoView extends FrameLayout {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1.0f));
         header.addView(spacer);
 
-        // Demo label
-        TextView demoTag = new TextView(getContext());
-        demoTag.setText("DEMO MODE");
-        demoTag.setTextColor(Theme.STATUS_AMBER);
-        demoTag.setTextSize(10f);
-        demoTag.setTypeface(Typeface.DEFAULT_BOLD);
-        demoTag.setBackground(Theme.createCardDrawable(Color.parseColor("#261D08"), Theme.STATUS_AMBER, Theme.dpToPx(getContext(), 8), 1));
-        demoTag.setPadding(Theme.dpToPx(getContext(), 6), Theme.dpToPx(getContext(), 3), Theme.dpToPx(getContext(), 6), Theme.dpToPx(getContext(), 3));
-        header.addView(demoTag);
+        // Autonomous pre-authorized live badge
+        TextView liveBadge = new TextView(getContext());
+        liveBadge.setText("● AUTONOMOUS PRE-AUTHORIZED");
+        liveBadge.setTextColor(Theme.STATUS_GREEN);
+        liveBadge.setTextSize(10f);
+        liveBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        liveBadge.setBackground(ClayStyle.createClayCard(getContext(), Color.parseColor("#0F2820"), Theme.STATUS_GREEN, Color.BLACK, 10));
+        liveBadge.setPadding(Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4), Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4));
+        header.addView(liveBadge);
 
         root.addView(header);
 
@@ -119,11 +119,13 @@ public class TodoView extends FrameLayout {
             chip.setLayoutParams(chipParams);
 
             boolean active = f.equalsIgnoreCase(currentFilter);
-            chip.setBackground(Theme.createCardDrawable(
-                    active ? Theme.COLOR_BLUE : Theme.BG_CARD,
-                    active ? Theme.COLOR_BLUE : Theme.BORDER_CARD,
-                    Theme.dpToPx(getContext(), 16), 1));
+            if (active) {
+                chip.setBackground(ClayStyle.createClayButton(getContext(), Theme.COLOR_BLUE, Color.parseColor("#1D4ED8"), 16));
+            } else {
+                chip.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 16));
+            }
             chip.setTextColor(active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            ClayStyle.applyClaySpringTouch(chip);
 
             chip.setOnClickListener(new OnClickListener() {
                 @Override
@@ -189,21 +191,23 @@ public class TodoView extends FrameLayout {
         root.addView(taskScroll);
 
         addView(root);
+        ClayStyle.applyEntranceAnimation(root, 0);
 
-        // FAB + Button in bottom right
+        // 3D Clay Floating Action Button (+)
         TextView fab = new TextView(getContext());
-        fab.setText("+");
-        fab.setTextSize(26f);
+        fab.setText("＋");
+        fab.setTextSize(24f);
+        fab.setTypeface(Typeface.DEFAULT_BOLD);
         fab.setTextColor(Color.WHITE);
         fab.setGravity(Gravity.CENTER);
-        int fabSize = Theme.dpToPx(getContext(), 52);
+        int fabSize = Theme.dpToPx(getContext(), 56);
         LayoutParams fabParams = new LayoutParams(fabSize, fabSize);
         fabParams.gravity = Gravity.BOTTOM | Gravity.END;
         fabParams.bottomMargin = Theme.dpToPx(getContext(), 16);
         fabParams.rightMargin = Theme.dpToPx(getContext(), 16);
         fab.setLayoutParams(fabParams);
-        fab.setBackground(Theme.createCardDrawable(Theme.ACCENT_ANYA, Theme.ACCENT_ANYA, fabSize / 2f, 0));
-        fab.setElevation(Theme.dpToPx(getContext(), 8));
+        fab.setBackground(ClayStyle.createClayOrb(getContext(), Theme.ACCENT_ANYA, Theme.ACCENT_LUCKY, 56));
+        ClayStyle.applyClaySpringTouch(fab);
         fab.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -245,11 +249,12 @@ public class TodoView extends FrameLayout {
                 LinearLayout item = new LinearLayout(getContext());
                 item.setOrientation(LinearLayout.HORIZONTAL);
                 item.setGravity(Gravity.CENTER_VERTICAL);
-                item.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 12), 1));
-                item.setPadding(Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 14));
+                item.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 16));
+                ClayStyle.applyClaySpringTouch(item);
+                item.setPadding(Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 14));
                 LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                itemParams.bottomMargin = Theme.dpToPx(getContext(), 8);
+                itemParams.bottomMargin = Theme.dpToPx(getContext(), 10);
                 item.setLayoutParams(itemParams);
 
                 // Priority dot

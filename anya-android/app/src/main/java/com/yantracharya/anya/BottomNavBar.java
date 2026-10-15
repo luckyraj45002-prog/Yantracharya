@@ -41,16 +41,14 @@ public class BottomNavBar extends LinearLayout {
     private void init() {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setBackgroundColor(Theme.BG_SURFACE);
         
-        // Add subtle top border
-        GradientDrawable borderDrawable = new GradientDrawable();
-        borderDrawable.setColor(Theme.BG_SURFACE);
-        borderDrawable.setStroke(Theme.dpToPx(getContext(), 1), Theme.BORDER_CARD);
-        setBackground(borderDrawable);
+        // Claymorphic elevated bar background
+        setBackground(ClayStyle.createClayCard(getContext(),
+                Theme.BG_SURFACE, Color.parseColor("#25FFFFFF"), Color.BLACK, 0));
 
         int padY = Theme.dpToPx(getContext(), 8);
-        setPadding(0, padY, 0, padY);
+        int padX = Theme.dpToPx(getContext(), 6);
+        setPadding(padX, padY, padX, padY);
 
         for (int i = 0; i < 5; i++) {
             final int index = i;
@@ -58,9 +56,13 @@ public class BottomNavBar extends LinearLayout {
             container.setOrientation(VERTICAL);
             container.setGravity(Gravity.CENTER);
             LayoutParams params = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f);
+            params.setMargins(Theme.dpToPx(getContext(), 2), 0, Theme.dpToPx(getContext(), 2), 0);
             container.setLayoutParams(params);
+            int padItemY = Theme.dpToPx(getContext(), 6);
+            container.setPadding(0, padItemY, 0, padItemY);
             container.setClickable(true);
             container.setFocusable(true);
+            ClayStyle.applyClaySpringTouch(container);
 
             TextView icon = new TextView(getContext());
             icon.setText(TAB_ICONS[i]);
@@ -118,6 +120,12 @@ public class BottomNavBar extends LinearLayout {
             tabIconViews[i].setTextColor(color);
             tabLabelViews[i].setTextColor(color);
             tabLabelViews[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            if (active) {
+                tabContainers[i].setBackground(ClayStyle.createClayCard(getContext(),
+                        Color.parseColor("#152238"), Color.parseColor("#3500E5FF"), Color.BLACK, 14));
+            } else {
+                tabContainers[i].setBackground(null);
+            }
         }
     }
 }
