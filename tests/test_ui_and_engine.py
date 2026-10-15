@@ -22,6 +22,8 @@ class TestUiAndAutonomousEngine(unittest.TestCase):
         self.profile_view_java = os.path.join(self.java_dir, "ProfileView.java")
         self.login_view_java = os.path.join(self.java_dir, "LoginView.java")
         self.bottom_nav_java = os.path.join(self.java_dir, "BottomNavBar.java")
+        self.theme_java = os.path.join(self.java_dir, "Theme.java")
+        self.local_storage_java = os.path.join(self.java_dir, "LocalStorage.java")
 
     def test_part1_clay_style_engine(self):
         self.assertTrue(os.path.exists(self.clay_style_java), "ClayStyle.java must exist")
@@ -35,6 +37,11 @@ class TestUiAndAutonomousEngine(unittest.TestCase):
         self.assertIn("applyEntranceAnimation", content, "ClayStyle must provide applyEntranceAnimation")
         self.assertIn("OvershootInterpolator", content, "ClayStyle spring touch must use OvershootInterpolator")
         self.assertIn("0.93f", content, "ClayStyle spring touch must scale to 0.93f on action down")
+
+        # Verify Theme.dpToPx float overload exists to prevent lossy conversion javac errors
+        with open(self.theme_java, "r", encoding="utf-8") as f:
+            theme_content = f.read()
+        self.assertIn("dpToPx(Context context, float dp)", theme_content, "Theme must support float dp values")
 
     def test_part1_yantra_logo_view(self):
         self.assertTrue(os.path.exists(self.yantra_logo_java), "YantraLogoView.java must exist")
@@ -98,6 +105,11 @@ class TestUiAndAutonomousEngine(unittest.TestCase):
         self.assertIn("executeTierCIntelligence", content, "LiveAgentEngine must provide Tier C intelligence synthesis")
         self.assertIn("https://en.wikipedia.org/api/rest_v1/page/summary/", content, "LiveAgentEngine must query live Wikipedia REST API")
         self.assertIn("BatteryManager", content, "LiveAgentEngine must read live battery telemetry")
+
+        # Verify LocalStorage supports desktop host for Tier B LAN client
+        with open(self.local_storage_java, "r", encoding="utf-8") as f:
+            storage_content = f.read()
+        self.assertIn("getDesktopHost", storage_content, "LocalStorage must provide getDesktopHost for LAN dispatch")
 
         # Verify zero [DEMO / SIMULATED] strings in ChatView
         with open(self.chat_view_java, "r", encoding="utf-8") as f:

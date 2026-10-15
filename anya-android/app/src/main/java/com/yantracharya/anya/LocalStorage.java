@@ -21,6 +21,7 @@ public class LocalStorage {
     private static final String KEY_SKILLS = "key_skills";
 
     private static final String KEY_AUTH_PROVIDER = "key_auth_provider";
+    private static final String KEY_DESKTOP_HOST = "key_desktop_host";
 
     private final SharedPreferences prefs;
 
@@ -59,6 +60,14 @@ public class LocalStorage {
 
     public void setAuthProvider(String provider) {
         prefs.edit().putString(KEY_AUTH_PROVIDER, provider).apply();
+    }
+
+    public String getDesktopHost() {
+        return prefs.getString(KEY_DESKTOP_HOST, "");
+    }
+
+    public void setDesktopHost(String host) {
+        prefs.edit().putString(KEY_DESKTOP_HOST, host).apply();
     }
 
     public void seedDefaultDataIfNeeded() {

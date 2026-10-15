@@ -228,6 +228,6 @@ public class YantraLogoView extends View {
         double rad = Math.toRadians(angleDeg);
         float nx = cx + (float) (radius * Math.cos(rad));
         float ny = cy + (float) (radius * Math.sin(rad));
-        canvas.drawCircle(nx, ny, Theme.dpToPx(getContext(), 2.5f), nodePaint);
+        canvas.drawCircle(nx, ny, (float) Theme.dpToPx(getContext(), 2.5f), nodePaint);
     }
 }
