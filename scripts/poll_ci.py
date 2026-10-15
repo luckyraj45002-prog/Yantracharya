@@ -15,8 +15,9 @@ def get_token():
 token = get_token()
 headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github.v3+json'}
 
-print('Starting closed-loop polling on GitHub Actions for origin/main...')
-target_sha = '9399e52'
+proc = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], stdout=subprocess.PIPE, text=True)
+target_sha = proc.stdout.strip()
+print(f'Starting closed-loop polling on GitHub Actions for target commit {target_sha}...')
 completed = False
 
 for attempt in range(60): # up to 10 minutes
