@@ -134,13 +134,33 @@ public class ChatView extends LinearLayout {
         header.addView(spacer);
 
         // Live Mode Pill in Header
+        LuckyLanService lan = LuckyLanService.getInstance(getContext());
+        boolean isLanLive = lan.isConnected();
+
         TextView statusPill = new TextView(getContext());
-        statusPill.setText(isLucky ? "● DESKTOP LAN" : "● LOCAL-FIRST");
-        statusPill.setTextColor(Theme.STATUS_GREEN);
+        String pillText;
+        int pillTextColor;
+        int pillBgColor;
+        int pillBorderColor;
+
+        if (isLucky) {
+            pillText = isLanLive ? "● LAN ONLINE (" + lan.getLastPingLatencyMs() + "ms)" : "○ LAN OFFLINE";
+            pillTextColor = isLanLive ? Theme.STATUS_GREEN : Theme.TEXT_MUTED;
+            pillBgColor = isLanLive ? Color.parseColor("#0F2820") : Color.parseColor("#1B1E24");
+            pillBorderColor = isLanLive ? Theme.STATUS_GREEN : Theme.BORDER_CARD;
+        } else {
+            pillText = "● LOCAL-FIRST";
+            pillTextColor = Theme.STATUS_GREEN;
+            pillBgColor = Color.parseColor("#0F2820");
+            pillBorderColor = Theme.STATUS_GREEN;
+        }
+
+        statusPill.setText(pillText);
+        statusPill.setTextColor(pillTextColor);
         statusPill.setTextSize(10f);
         statusPill.setTypeface(Typeface.DEFAULT_BOLD);
         statusPill.setPadding(Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4), Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 4));
-        statusPill.setBackground(ClayStyle.createClayCard(getContext(), Color.parseColor("#0F2820"), Theme.STATUS_GREEN, Color.BLACK, 10));
+        statusPill.setBackground(ClayStyle.createClayCard(getContext(), pillBgColor, pillBorderColor, Color.BLACK, 10));
         header.addView(statusPill);
 
         addView(header);

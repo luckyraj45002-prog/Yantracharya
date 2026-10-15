@@ -5,9 +5,11 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -142,10 +144,13 @@ public class ProfileView extends LinearLayout {
         sessionGroup.addView(createSettingRow("🔒  Session Status", sessionStatusText, isStatusActive));
         content.addView(sessionGroup);
 
-        // 3. Device / Connection Status (Area 12 mockup)
+        // 3. Device / Connection Status (Phase 12a/12b LAN Bridge)
+        final LuckyLanService lan = LuckyLanService.getInstance(getContext());
+        final boolean isLanConnected = lan.isConnected();
+
         TextView connHeader = new TextView(getContext());
-        connHeader.setText("Device Status (Not Connected)");
-        connHeader.setTextColor(Theme.TEXT_SECONDARY);
+        connHeader.setText(isLanConnected ? "Device Status (● Connected - LAN HMAC Verified)" : "Device Status (Tap to Pair over Wi-Fi LAN)");
+        connHeader.setTextColor(isLanConnected ? Theme.STATUS_GREEN : Theme.TEXT_SECONDARY);
         connHeader.setTextSize(13f);
         connHeader.setTypeface(Typeface.DEFAULT_BOLD);
         connHeader.setPadding(0, Theme.dpToPx(getContext(), 20), 0, Theme.dpToPx(getContext(), 8));
@@ -153,12 +158,28 @@ public class ProfileView extends LinearLayout {
 
         LinearLayout deviceGroup = new LinearLayout(getContext());
         deviceGroup.setOrientation(VERTICAL);
-        deviceGroup.setBackground(Theme.createCardDrawable(Theme.BG_CARD, Theme.BORDER_CARD, Theme.dpToPx(getContext(), 14), 1));
+        deviceGroup.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD, Theme.BORDER_CARD, Color.BLACK, 18));
         deviceGroup.setPadding(Theme.dpToPx(getContext(), 16), Theme.dpToPx(getContext(), 8), Theme.dpToPx(getContext(), 16), Theme.dpToPx(getContext(), 8));
+        ClayStyle.applyClaySpringTouch(deviceGroup);
+        deviceGroup.setClickable(true);
+        deviceGroup.setFocusable(true);
 
-        deviceGroup.addView(createDeviceRow("💻  Lucky (Desktop)", "Not connected", Theme.STATUS_RED));
+        String luckyStatus = isLanConnected
+                ? "● Connected (" + lan.getHost() + ":" + lan.getPort() + " · " + lan.getLastPingLatencyMs() + "ms)"
+                : "○ Tap to Pair over Wi-Fi LAN";
+        int luckyColor = isLanConnected ? Theme.STATUS_GREEN : Theme.STATUS_AMBER;
+        deviceGroup.addView(createDeviceRow("💻  Lucky (Desktop)", luckyStatus, luckyColor));
         deviceGroup.addView(createSettingDivider());
-        deviceGroup.addView(createDeviceRow("📱  Anya (Phone)", "Not connected", Theme.STATUS_RED));
+
+        String anyaStatus = "● Active (" + lan.getLocalWifiIp() + ")";
+        deviceGroup.addView(createDeviceRow("📱  Anya (Phone)", anyaStatus, Theme.STATUS_GREEN));
+
+        deviceGroup.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showLuckyLanPairingDialog();
+            }
+        });
         content.addView(deviceGroup);
 
         // 4. Settings menu items
@@ -452,5 +473,238 @@ public class ProfileView extends LinearLayout {
 
         row.setOnClickListener(onClickListener);
         return row;
+    }
+
+    public void refresh() {
+        removeAllViews();
+        init();
+    }
+
+    private void showLuckyLanPairingDialog() {
+        final LuckyLanService lan = LuckyLanService.getInstance(getContext());
+        final AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert);
+
+        ScrollView scroll = new ScrollView(getContext());
+        scroll.setBackgroundColor(Theme.BG_DARK);
+
+        LinearLayout layout = new LinearLayout(getContext());
+        layout.setOrientation(VERTICAL);
+        int pad = Theme.dpToPx(getContext(), 20);
+        layout.setPadding(pad, pad, pad, pad);
+        scroll.addView(layout);
+
+        // Header
+        TextView title = new TextView(getContext());
+        title.setText("💻  Lucky LAN Bridge");
+        title.setTextColor(Theme.TEXT_PRIMARY);
+        title.setTextSize(18f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        layout.addView(title);
+
+        TextView subtitle = new TextView(getContext());
+        subtitle.setText("Secure Phase 12a/12b HMAC-SHA256 Wi-Fi Bridge");
+        subtitle.setTextColor(Theme.TEXT_SECONDARY);
+        subtitle.setTextSize(12f);
+        subtitle.setPadding(0, 0, 0, Theme.dpToPx(getContext(), 14));
+        layout.addView(subtitle);
+
+        // Status Card
+        LinearLayout statusCard = new LinearLayout(getContext());
+        statusCard.setOrientation(VERTICAL);
+        statusCard.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_CARD_ELEVATED, Theme.BORDER_CARD, Color.BLACK, 14));
+        statusCard.setPadding(Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 10), Theme.dpToPx(getContext(), 14), Theme.dpToPx(getContext(), 10));
+
+        final TextView statusTitle = new TextView(getContext());
+        statusTitle.setText(lan.isConnected() ? "● CONNECTED (HMAC VERIFIED)" : "○ DISCONNECTED");
+        statusTitle.setTextColor(lan.isConnected() ? Theme.STATUS_GREEN : Theme.TEXT_MUTED);
+        statusTitle.setTextSize(12f);
+        statusTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        statusCard.addView(statusTitle);
+
+        final TextView statusDetail = new TextView(getContext());
+        statusDetail.setText(lan.isConnected()
+                ? "Host: " + lan.getHost() + ":" + lan.getPort() + " (Ping: " + lan.getLastPingLatencyMs() + "ms)"
+                : "Anya phone Wi-Fi: " + lan.getLocalWifiIp());
+        statusDetail.setTextColor(Theme.TEXT_SECONDARY);
+        statusDetail.setTextSize(11f);
+        statusDetail.setPadding(0, Theme.dpToPx(getContext(), 4), 0, 0);
+        statusCard.addView(statusDetail);
+        layout.addView(statusCard);
+
+        // Auto-Discovery Button
+        final TextView scanBtn = new TextView(getContext());
+        scanBtn.setText("🔍  Auto-Discover Laptop on Wi-Fi");
+        scanBtn.setTextColor(Color.WHITE);
+        scanBtn.setTextSize(13f);
+        scanBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        scanBtn.setGravity(Gravity.CENTER);
+        scanBtn.setPadding(0, Theme.dpToPx(getContext(), 12), 0, Theme.dpToPx(getContext(), 12));
+        scanBtn.setBackground(ClayStyle.createClayButton(getContext(), Color.parseColor("#0C2338"), Theme.ACCENT_LUCKY, 12));
+        ClayStyle.applyClaySpringTouch(scanBtn);
+        LayoutParams scanParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        scanParams.topMargin = Theme.dpToPx(getContext(), 16);
+        scanBtn.setLayoutParams(scanParams);
+        layout.addView(scanBtn);
+
+        final TextView scanProgress = new TextView(getContext());
+        scanProgress.setText("");
+        scanProgress.setTextColor(Theme.ACCENT_LUCKY);
+        scanProgress.setTextSize(11f);
+        scanProgress.setGravity(Gravity.CENTER_HORIZONTAL);
+        scanProgress.setPadding(0, Theme.dpToPx(getContext(), 6), 0, 0);
+        layout.addView(scanProgress);
+
+        // Host IP Input
+        TextView ipLabel = new TextView(getContext());
+        ipLabel.setText("Laptop IPv4 Address:");
+        ipLabel.setTextColor(Theme.TEXT_SECONDARY);
+        ipLabel.setTextSize(12f);
+        ipLabel.setPadding(0, Theme.dpToPx(getContext(), 14), 0, Theme.dpToPx(getContext(), 4));
+        layout.addView(ipLabel);
+
+        final EditText ipInput = new EditText(getContext());
+        String currentHost = lan.getHost();
+        ipInput.setText(currentHost != null && !currentHost.isEmpty() ? currentHost : "192.168.1.100");
+        ipInput.setTextColor(Theme.TEXT_PRIMARY);
+        ipInput.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_SURFACE, Theme.BORDER_CARD, Color.BLACK, 10));
+        ipInput.setPadding(Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 10), Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 10));
+        layout.addView(ipInput);
+
+        // Port Input
+        TextView portLabel = new TextView(getContext());
+        portLabel.setText("Port (Default 8765):");
+        portLabel.setTextColor(Theme.TEXT_SECONDARY);
+        portLabel.setTextSize(12f);
+        portLabel.setPadding(0, Theme.dpToPx(getContext(), 10), 0, Theme.dpToPx(getContext(), 4));
+        layout.addView(portLabel);
+
+        final EditText portInput = new EditText(getContext());
+        portInput.setText(String.valueOf(lan.getPort()));
+        portInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        portInput.setTextColor(Theme.TEXT_PRIMARY);
+        portInput.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_SURFACE, Theme.BORDER_CARD, Color.BLACK, 10));
+        portInput.setPadding(Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 10), Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 10));
+        layout.addView(portInput);
+
+        // Secret Input
+        TextView secretLabel = new TextView(getContext());
+        secretLabel.setText("Shared HMAC Secret (from .env):");
+        secretLabel.setTextColor(Theme.TEXT_SECONDARY);
+        secretLabel.setTextSize(12f);
+        secretLabel.setPadding(0, Theme.dpToPx(getContext(), 10), 0, Theme.dpToPx(getContext(), 4));
+        layout.addView(secretLabel);
+
+        final EditText secretInput = new EditText(getContext());
+        secretInput.setText(lan.getHmacSecret());
+        secretInput.setHint("Paste LUCKY_LAN_HMAC_SECRET");
+        secretInput.setHintTextColor(Theme.TEXT_MUTED);
+        secretInput.setTextColor(Theme.TEXT_PRIMARY);
+        secretInput.setBackground(ClayStyle.createClayCard(getContext(), Theme.BG_SURFACE, Theme.BORDER_CARD, Color.BLACK, 10));
+        secretInput.setPadding(Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 10), Theme.dpToPx(getContext(), 12), Theme.dpToPx(getContext(), 10));
+        layout.addView(secretInput);
+
+        // Auto-Discovery Click Listener
+        scanBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                scanProgress.setText("Probing local Wi-Fi subnet (/24)...");
+                scanBtn.setEnabled(false);
+                lan.autoDiscover(new LuckyLanService.AutoDiscoveryCallback() {
+                    @Override
+                    public void onProgress(int scanned, int total) {
+                        scanProgress.setText("Scanning " + scanned + "/" + total + "...");
+                    }
+
+                    @Override
+                    public void onDeviceFound(final String host, final int port, String serviceName) {
+                        ipInput.setText(host);
+                        portInput.setText(String.valueOf(port));
+                        scanProgress.setText("✓ Found " + serviceName + " at " + host + ":" + port + "!");
+                        Toast.makeText(getContext(), "Found Lucky laptop at " + host + ":" + port, Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onDiscoveryComplete(boolean found, String host) {
+                        scanBtn.setEnabled(true);
+                        if (!found) {
+                            scanProgress.setText("Scan complete. No laptop responded on port 8765.");
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        scanBtn.setEnabled(true);
+                        scanProgress.setText("Scan notice: " + error);
+                    }
+                });
+            }
+        });
+
+        // Test Handshake Button
+        final TextView testBtn = new TextView(getContext());
+        testBtn.setText("⚡  Test HMAC Handshake & Save");
+        testBtn.setTextColor(Color.WHITE);
+        testBtn.setTextSize(13f);
+        testBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        testBtn.setGravity(Gravity.CENTER);
+        testBtn.setPadding(0, Theme.dpToPx(getContext(), 12), 0, Theme.dpToPx(getContext(), 12));
+        testBtn.setBackground(ClayStyle.createClayButton(getContext(), Color.parseColor("#0F2820"), Theme.STATUS_GREEN, 12));
+        ClayStyle.applyClaySpringTouch(testBtn);
+        LayoutParams testParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        testParams.topMargin = Theme.dpToPx(getContext(), 16);
+        testBtn.setLayoutParams(testParams);
+        layout.addView(testBtn);
+
+        builder.setView(scroll);
+        builder.setNegativeButton("Close", null);
+        if (lan.isConnected()) {
+            builder.setNeutralButton("Disconnect", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    lan.disconnect();
+                    Toast.makeText(getContext(), "Lucky LAN Disconnected", Toast.LENGTH_SHORT).show();
+                    refresh();
+                }
+            });
+        }
+
+        final AlertDialog dialog = builder.create();
+
+        testBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final String host = ipInput.getText().toString().trim();
+                String portStr = portInput.getText().toString().trim();
+                final int port = portStr.isEmpty() ? LuckyLanService.DEFAULT_PORT : Integer.parseInt(portStr);
+                final String secret = secretInput.getText().toString().trim();
+
+                if (host.isEmpty()) {
+                    Toast.makeText(getContext(), "Please specify laptop IP address", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                testBtn.setText("Verifying HMAC...");
+                testBtn.setEnabled(false);
+
+                lan.testHandshake(host, port, secret, new LuckyLanService.HandshakeCallback() {
+                    @Override
+                    public void onSuccess(final long latencyMs, final String laptopHostname) {
+                        testBtn.setText("✓ Connected (" + latencyMs + "ms)");
+                        Toast.makeText(getContext(), "✓ Connected to " + laptopHostname + " (" + latencyMs + "ms)", Toast.LENGTH_LONG).show();
+                        dialog.dismiss();
+                        refresh();
+                    }
+
+                    @Override
+                    public void onError(final String error) {
+                        testBtn.setEnabled(true);
+                        testBtn.setText("⚡  Test HMAC Handshake & Save");
+                        Toast.makeText(getContext(), error, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+
+        dialog.show();
     }
 }

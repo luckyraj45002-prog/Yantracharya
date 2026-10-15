@@ -99,11 +99,22 @@ public class LiveAgentEngine {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                try {
-                    // Tier A: Direct Autonomous Execution
-                    String reply = executeTierAAutonomous(input, lower);
+                    String reply = null;
 
-                    // Tier B: Lucky Desktop LAN Client Dispatch (if host configured)
+                    // If interacting with Lucky Desktop specifically and LAN is connected, dispatch over HMAC LAN
+                    if (agentType == ChatView.AGENT_LUCKY) {
+                        LuckyLanService lan = LuckyLanService.getInstance(appContext);
+                        if (lan.isConnected()) {
+                            reply = executeTierBLuckyLan(input);
+                        }
+                    }
+
+                    // Tier A: Direct Autonomous Execution
+                    if (reply == null) {
+                        reply = executeTierAAutonomous(input, lower);
+                    }
+
+                    // Tier B: Lucky Desktop LAN Client Dispatch (fallback if not already dispatched)
                     if (reply == null) {
                         reply = executeTierBLuckyLan(input);
                     }
@@ -169,9 +180,14 @@ public class LiveAgentEngine {
     // =========================================================================
 
     public String executeTierBLuckyLan(String input) {
-        String desktopHost = storage.getDesktopHost();
-        if (desktopHost != null && !desktopHost.trim().isEmpty()) {
-            logAction("💻", "Dispatched to Lucky LAN: " + desktopHost, Theme.ACCENT_LUCKY);
+        LuckyLanService lan = LuckyLanService.getInstance(appContext);
+        if (lan.isConnected()) {
+            logAction("💻", "Dispatched to Lucky LAN: " + lan.getHost() + ":" + lan.getPort(), Theme.ACCENT_LUCKY);
+            String output = lan.executeCommandSync(input, 5000);
+            if (output != null && !output.isEmpty()) {
+                logAction("⚡", "Lucky LAN Executed: " + (output.length() > 30 ? output.substring(0, 30) + "..." : output), Theme.STATUS_GREEN);
+                return output;
+            }
         }
         return null;
     }

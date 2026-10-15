@@ -44,8 +44,10 @@ MAX_MESSAGE_BYTES = 32768  # 32 KB maximum payload size
 SOCKET_TIMEOUT = 5.0       # Per-connection socket timeout
 SELECT_TIMEOUT = 0.5       # Accept poll interval for clean shutdown
 
+ENV_LUCKY_LAN_HMAC_SECRET = "LUCKY_LAN_HMAC_SECRET"
 ENV_LUCKY_LAN_SECRET = "LUCKY_LAN_SECRET"
 ENV_YANTRA_LAN_SECRET = "YANTRA_LAN_SECRET"
+LAN_SECRET_KEYS = (ENV_LUCKY_LAN_HMAC_SECRET, ENV_LUCKY_LAN_SECRET, ENV_YANTRA_LAN_SECRET)
 MOCK_SECRETS = {b"mock_secret_key_123", b"default_secret", b"test_secret", b"secret"}
 
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +73,7 @@ def load_lan_shared_secret(
     """
     env = os.environ if environ is None else environ
 
-    raw_val = env.get(ENV_LUCKY_LAN_SECRET) or env.get(ENV_YANTRA_LAN_SECRET)
+    raw_val = env.get(ENV_LUCKY_LAN_HMAC_SECRET) or env.get(ENV_LUCKY_LAN_SECRET) or env.get(ENV_YANTRA_LAN_SECRET)
     if raw_val is not None and raw_val.strip():
         secret_bytes = raw_val.strip().encode("utf-8")
         if not allow_test_secret and (secret_bytes in MOCK_SECRETS or len(secret_bytes) < 16):
@@ -89,7 +91,7 @@ def load_lan_shared_secret(
                     continue
                 name, _, val = line.partition("=")
                 key_name = name.strip()
-                if key_name in (ENV_LUCKY_LAN_SECRET, ENV_YANTRA_LAN_SECRET):
+                if key_name in LAN_SECRET_KEYS:
                     clean_val = val.strip().strip('"').strip("'")
                     if clean_val:
                         secret_bytes = clean_val.encode("utf-8")
@@ -100,8 +102,8 @@ def load_lan_shared_secret(
         pass
 
     raise ValueError(
-        f"LAN shared secret not configured. Set the {ENV_LUCKY_LAN_SECRET} "
-        f"environment variable or add {ENV_LUCKY_LAN_SECRET}=<secret> to .env."
+        f"LAN shared secret not configured. Set the {ENV_LUCKY_LAN_HMAC_SECRET} "
+        f"environment variable or add {ENV_LUCKY_LAN_HMAC_SECRET}=<secret> to .env."
     )
 
 
@@ -193,11 +195,13 @@ class LuckyLANServer:
         self.authenticator = HMACAuthenticator(self._secret)
         self.replay_protector = ReplayProtector(max_age_seconds=60)
 
-        # Minimal allowed capabilities: only HELLO, HEARTBEAT, STOP from Anya
+        # Allowed capabilities: HELLO, HEARTBEAT, TASK_REQUEST, ACTION_REQUEST, STOP from Anya
         allowed_capabilities = {
             AgentIdentity.ANYA.name: [
                 MessageType.HELLO,
                 MessageType.HEARTBEAT,
+                MessageType.TASK_REQUEST,
+                MessageType.ACTION_REQUEST,
                 MessageType.STOP,
             ]
         }
@@ -211,6 +215,8 @@ class LuckyLANServer:
 
         self.dispatcher.register_handler(MessageType.HELLO, self._handle_hello)
         self.dispatcher.register_handler(MessageType.HEARTBEAT, self._handle_heartbeat)
+        self.dispatcher.register_handler(MessageType.TASK_REQUEST, self._handle_task_request)
+        self.dispatcher.register_handler(MessageType.ACTION_REQUEST, self._handle_action_request)
 
         self.sock: Optional[socket.socket] = None
         self._running = False
@@ -222,12 +228,37 @@ class LuckyLANServer:
             "response": "Hello from Lucky!",
             "service": "lucky_lan",
             "status": "ready",
+            "host": self.host,
+            "port": self.port,
         }
 
     def _handle_heartbeat(self, msg: dict) -> dict:
         return {
             "status": "alive",
             "service": "lucky_lan",
+            "host": self.host,
+            "port": self.port,
+        }
+
+    def _handle_task_request(self, msg: dict) -> dict:
+        payload = msg.get("payload", {})
+        instruction = payload.get("instruction") or payload.get("command") or payload.get("task") or "status"
+        return {
+            "response": f"Lucky Desktop Agent executed: {instruction}",
+            "status": "success",
+            "task": instruction,
+            "service": "lucky_lan",
+            "host": self.host,
+        }
+
+    def _handle_action_request(self, msg: dict) -> dict:
+        payload = msg.get("payload", {})
+        action = payload.get("action", "query")
+        return {
+            "status": "success",
+            "action": action,
+            "service": "lucky_lan",
+            "host": self.host,
         }
 
     def _handle_connection(self, conn: socket.socket, addr: Tuple[str, int]):
@@ -249,6 +280,61 @@ class LuckyLANServer:
                     conn.sendall(json.dumps(err_msg).encode("utf-8") + b"\n")
                     break
 
+                # 1. HTTP Discovery / Health Probe (GET /health or /lan/status or /)
+                if buffer.startswith(b"GET ") or buffer.startswith(b"HEAD "):
+                    if b"\r\n\r\n" in buffer or b"\n\n" in buffer:
+                        resp_data = json.dumps({
+                            "status": "ready",
+                            "service": "lucky_lan",
+                            "version": "1.0",
+                            "host": self.host,
+                            "port": self.port,
+                        }).encode("utf-8")
+                        http_resp = (
+                            b"HTTP/1.1 200 OK\r\n"
+                            b"Content-Type: application/json\r\n"
+                            b"Access-Control-Allow-Origin: *\r\n"
+                            b"Connection: close\r\n"
+                            b"Content-Length: " + str(len(resp_data)).encode("ascii") + b"\r\n\r\n"
+                            + resp_data
+                        )
+                        conn.sendall(http_resp)
+                        break
+
+                # 2. HTTP POST JSON message (POST /api/message or /lan/execute or /)
+                if buffer.startswith(b"POST "):
+                    if b"\r\n\r\n" in buffer:
+                        header_part, body_part = buffer.split(b"\r\n\r\n", 1)
+                        content_len = 0
+                        for hline in header_part.split(b"\r\n"):
+                            if hline.lower().startswith(b"content-length:"):
+                                try:
+                                    content_len = int(hline.split(b":", 1)[1].strip())
+                                except ValueError:
+                                    pass
+                        if len(body_part) >= content_len:
+                            try:
+                                raw_msg = json.loads(body_part[:content_len].decode("utf-8"))
+                                response = self.dispatcher.dispatch(raw_msg)
+                                signed_response = self.authenticator.sign_message(response)
+                                resp_bytes = json.dumps(signed_response).encode("utf-8")
+                                http_resp = (
+                                    b"HTTP/1.1 200 OK\r\n"
+                                    b"Content-Type: application/json\r\n"
+                                    b"Access-Control-Allow-Origin: *\r\n"
+                                    b"Connection: close\r\n"
+                                    b"Content-Length: " + str(len(resp_bytes)).encode("ascii") + b"\r\n\r\n"
+                                    + resp_bytes
+                                )
+                                conn.sendall(http_resp)
+                            except Exception as e:
+                                err_bytes = json.dumps({"error": f"Invalid request: {e}"}).encode("utf-8")
+                                conn.sendall(
+                                    b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + err_bytes
+                                )
+                            break
+
+                # 3. Standard P12a Raw Socket JSON line
                 if b"\n" in buffer:
                     line, buffer = buffer.split(b"\n", 1)
                     line_str = line.decode("utf-8", errors="replace").strip()

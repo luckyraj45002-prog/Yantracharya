@@ -184,13 +184,17 @@ public class DashboardView extends LinearLayout {
         agentsRow.setPadding(0, 0, 0, Theme.dpToPx(getContext(), 20));
 
         // Lucky Agent Card (Deep Cyan 3D Clay)
+        LuckyLanService lan = LuckyLanService.getInstance(getContext());
+        boolean isLanLive = lan.isConnected();
+        String luckyBadge = isLanLive ? "● LAN ONLINE" : "○ LAN OFFLINE";
+
         View luckyCard = createClayAgentCard(
                 "Lucky",
                 "Desktop / Hardware /\nInference Orchestrator",
                 Color.parseColor("#0C2338"),
                 Theme.ACCENT_LUCKY,
                 "💻",
-                "● READY",
+                luckyBadge,
                 new OnClickListener() {
                     @Override
                     public void onClick(View v) {
